@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from ._connection import NyanConnection
 from ._insert import can_bind_fields_directly, insert_dumped_rows, insert_statement, model_insert_row
 from ._migrate import MigrationPlan, run_migration
+from ._projection import decode_projection
 from ._row_validation import direct_row_validator
 from ._schema import (
     check_fts_schema,
@@ -793,11 +794,8 @@ class NyanSQLite:
             + page_sql
         )
         with self._lock:
-            rows = self._conn.execute(sql, tuple(values + page_values))
-        return [
-            {f: meta.decoders[f](row.get(f)) for f in fields}
-            for row in rows
-        ]
+            columns, rows = self._conn.execute_rows(sql, tuple(values + page_values))
+        return decode_projection(fields, meta.decoders, columns, rows)
 
     # ── FTS5 SEARCH ───────────────────────────────────────────────────── #
 

@@ -97,7 +97,7 @@ jobs:
         python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
     
     - name: Install tox
-      run: pip install tox
+      run: python -m pip install tox 'filelock>=4.3.0'
     
     - name: Run python -m tox -e lint
       run: python -m tox -e lint
@@ -120,7 +120,7 @@ jobs:
         python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
     
     - name: Install tox
-      run: pip install tox
+      run: python -m pip install tox 'filelock>=4.3.0'
     
     - name: Run python -m tox -e type
       run: python -m tox -e type

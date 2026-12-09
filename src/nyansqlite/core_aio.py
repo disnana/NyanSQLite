@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from ._connection import NyanConnection
 from ._insert import can_bind_fields_directly, insert_dumped_rows, insert_statement, model_insert_row
 from ._migrate import MigrationPlan, run_migration
+from ._projection import decode_projection, decode_small_row, is_identity_projection
 from ._row_validation import direct_row_validator
 from ._schema import (
     check_fts_schema,
@@ -25,7 +26,7 @@ from ._schema import (
     model_to_indexes,
     model_to_table_name,
 )
-from ._types import compile_deserializer, compile_serializer, serialize_value
+from ._types import compile_deserializer, compile_serializer, serialize_value, small_projection_decoder
 from ._update_validation import needs_row_validation, prepare_update
 from ._where_order import keyword_order
 from .exceptions import (
@@ -264,7 +265,7 @@ def _limit_sql(limit: Optional[int], offset: Optional[int]) -> tuple[str, list[i
 # ── internal model metadata ───────────────────────────────────────────── #
 
 class _Meta:
-    __slots__ = ("table", "pk", "hints", "decoders", "encoders", "insert_fields", "insert_sql", "needs_row_validation", "row_validator", "fts_table", "fts_fields")
+    __slots__ = ("table", "pk", "hints", "decoders", "small_decoders", "encoders", "insert_fields", "insert_sql", "needs_row_validation", "row_validator", "fts_table", "fts_fields")
 
     def __init__(
         self,
@@ -281,6 +282,7 @@ class _Meta:
         self.hints      = hints
         self.decoders   = {name: compile_deserializer(annotation, strict_deserialization)
                            for name, annotation in hints.items()}
+        self.small_decoders = {name: small_projection_decoder(annotation) for name, annotation in hints.items()}
         self.encoders = {name: compile_serializer(annotation) for name, annotation in hints.items()}
         self.insert_fields = tuple(hints)
         self.insert_sql = insert_statement(table, self.insert_fields)
@@ -779,6 +781,8 @@ class NyanSQLiteAIO:
         )
 
         cols, rows = await self._run_db_call(lambda: self._conn.execute_rows(sql, tuple(values + page_values)))
+        if not rows:
+            return []
         return await asyncio.to_thread(self._from_rows, model, meta, cols, rows)
 
     # ── SELECT (partial read) ─────────────────────────────────────────── #
@@ -833,11 +837,17 @@ class NyanSQLiteAIO:
             + page_sql
         )
 
-        rows = await self._run_db_call(lambda: self._conn.execute(sql, tuple(values + page_values)))
-        return await asyncio.to_thread(lambda: [
-            {f: meta.decoders[f](row.get(f)) for f in fields}
-            for row in rows
-        ])
+        columns, rows = await self._run_db_call(lambda: self._conn.execute_rows(sql, tuple(values + page_values)))
+        if not rows:
+            return []
+        # A bounded number of plain scalar assignments costs less than a second worker hop.
+        if len(columns) * len(rows) <= 64 and is_identity_projection(fields, meta.decoders, columns):
+            return [dict(zip(fields, row)) for row in rows]
+        if len(rows) == 1:
+            decoded = decode_small_row(fields, meta.small_decoders, columns, rows[0])
+            if decoded is not None:
+                return decoded
+        return await asyncio.to_thread(decode_projection, fields, meta.decoders, columns, rows)
 
     # ── FTS5 SEARCH ───────────────────────────────────────────────────── #
 
@@ -886,6 +896,8 @@ class NyanSQLiteAIO:
         )
 
         cols, rows = await self._run_db_call(lambda: self._conn.execute_rows(sql, (query, *page_values)))
+        if not rows:
+            return []
         return await asyncio.to_thread(self._from_rows, model, meta, cols, rows)
 
     # ── COUNT / EXISTS ────────────────────────────────────────────────── #

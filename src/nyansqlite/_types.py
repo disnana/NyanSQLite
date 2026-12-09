@@ -282,15 +282,37 @@ def deserialize_value(value: Any, annotation: Any, strict: bool = False) -> Any:
     return value
 
 
+def identity_deserializer(value: Any) -> Any:
+    return value
+
+
+def _nullable_bool(value: Any) -> Any:
+    return None if value is None else bool(value)
+
+
+def _simple_decoder(base: Any) -> Callable[[Any], Any] | None:
+    if base in (str, int, float, bytes):
+        return identity_deserializer
+    if base is bool:
+        return _nullable_bool
+    if get_origin(base) in (dict, list) or base in (dict, list):
+        return _json_loads
+    return None
+
+
+def small_projection_decoder(annotation: Any) -> Callable[[Any], Any] | None:
+    """Return the builtin conversion when a small SQLite value can be decoded without callbacks."""
+    return _simple_decoder(resolve_type(annotation)[0])
+
+
 def compile_deserializer(annotation: Any, strict: bool = False) -> Callable[[Any], Any]:
     """Prepare the common SQLite-to-Python conversion once per model field."""
     base = resolve_type(annotation)[0]
 
-    if base in (str, int, float, bytes):
-        return lambda value: value
-    if base is bool:
-        return lambda value: None if value is None else bool(value)
-    if get_origin(base) in (dict, list) or base in (dict, list):
+    simple = _simple_decoder(base)
+    if simple is not None and simple is not _json_loads:
+        return simple
+    if simple is _json_loads:
         def decode_json(value: Any) -> Any:
             if not isinstance(value, str):
                 return value
