@@ -4,10 +4,13 @@ outline: [2, 3]
 
 # CHANGELOG
 
-## [1.2.1] - Unreleased
+## [1.2.1] - 2026-12-09
 
 ### 🚀 Performance
 - Sped up small asynchronous reads.
+
+### Security
+- Separated the `tox` runner from the development extra to remove vulnerable `filelock` versions from the project lockfile. CI installs `tox` with a patched `filelock`.
 
 ---
 
