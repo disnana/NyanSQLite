@@ -4,6 +4,13 @@ outline: [2, 3]
 
 # CHANGELOG
 
+## [1.2.1] - Unreleased
+
+### 🚀 Performance
+- Sped up small asynchronous reads.
+
+---
+
 ## [1.2.0] - 2026-11-19
 
 ### ✨ Added
