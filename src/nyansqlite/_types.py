@@ -282,12 +282,16 @@ def deserialize_value(value: Any, annotation: Any, strict: bool = False) -> Any:
     return value
 
 
+def identity_deserializer(value: Any) -> Any:
+    return value
+
+
 def compile_deserializer(annotation: Any, strict: bool = False) -> Callable[[Any], Any]:
     """Prepare the common SQLite-to-Python conversion once per model field."""
     base = resolve_type(annotation)[0]
 
     if base in (str, int, float, bytes):
-        return lambda value: value
+        return identity_deserializer
     if base is bool:
         return lambda value: None if value is None else bool(value)
     if get_origin(base) in (dict, list) or base in (dict, list):
