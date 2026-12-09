@@ -95,9 +95,15 @@ async def test_one_row_projection_defers_large_or_unusual_values_and_warnings(ba
         conversions.append((threading.get_ident(), context.get()))
         return convert(*args)
 
-    def show_warning(message, *args, **kwargs):
-        emitted.append((str(message), threading.get_ident(), context.get()))
-        context.set("warning handler")
+    original_show_warning = warnings.showwarning
+
+    def show_warning(message, category, *args, **kwargs):
+        text = str(message)
+        if issubclass(category, RuntimeWarning) and text.startswith(("Malformed JSON", "Invalid date")):
+            emitted.append((text, threading.get_ident(), context.get()))
+            context.set("warning handler")
+        else:
+            original_show_warning(message, category, *args, **kwargs)
 
     monkeypatch.setattr(core_aio, "decode_projection", track_conversion)
     async with NyanSQLiteAIO() as db:
