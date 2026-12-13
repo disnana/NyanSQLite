@@ -3,6 +3,7 @@ from ._migrate import MigrationPlan, MigrationStep
 from .core import NyanSQLite
 from .core_aio import NyanSQLiteAIO
 from .exceptions import (
+    AdmissionTimeoutError,
     FieldNotFoundError,
     MigrationError,
     ModelNotRegisteredError,
@@ -21,6 +22,7 @@ __all__ = [
     "Searchable",
     "CompositeIndex",
     "NyanSQLiteError",
+    "AdmissionTimeoutError",
     "FieldNotFoundError",
     "ModelNotRegisteredError",
     "SearchNotEnabledError",
