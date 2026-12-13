@@ -39,9 +39,9 @@ class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserializa
 def register(model: type[BaseModel], *, on_mismatch: str = 'error', allow_destructive: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> None
 ```
 
-Pydanticモデルを登録し、対応するテーブル、インデックス、FTS5仮想テーブルを自動的に作成します。
+Pydantic モデルを登録し、対応するテーブル、インデックス、FTS5 仮想テーブルを作成します。クラス名から表名を生成します。`__tablename__` で上書きできません。1.3.0rc2 では登録時の自動移行と索引作成を一括で確定し、所有を確認できない FTS5 用の表や定義が違う同名索引がある場合は停止します。
 
-既定ではスキーマが異なると `SchemaMismatchError` になります。登録後に別接続で列を変更すると、1.3.0rc1 以降の生成 SQL は通常の列が消えていれば参照時にバックエンドの例外を返します。[再登録と移行手順](./error_handling)
+既定ではスキーマが異なると `SchemaMismatchError` になります。登録後に別接続で列を変更すると、1.3.0rc2 の生成 SQL は通常の列が消えていれば参照時にバックエンドの例外を返します。[再登録と移行手順](./error_handling)
 
 ---
 
@@ -134,32 +134,7 @@ int: 挿入された行数。
 def update(model: type[BaseModel], where: dict[str, Any], **fields: Any) -> int
 ```
 
-指定されたフィールドのみを更新する部分更新を行います。
-
-#### 引数名
-
-| 引数名 | 型 | 説明 |
-|---|---|---|
-| `model` | `type[BaseModel]` | 更新対象のモデルクラス。 |
-| `where` | `dict[str, Any]` | 更新対象の行を特定する一致条件（例: `{"id": 1}`）。 |
-| `fields` |  | 更新する `フィールド名=新しい値` のペア。 |
-
-#### 戻り値
-
-**Type:** `int`
-
-int: 更新された行数。
-
-::: warning 例外
-- ModelNotRegisteredError: モデルが登録されていない場合に発生します。
-- FieldNotFoundError: 指定されたフィールドがモデルに存在しない場合に発生します。
-:::
-
-::: tip 使用例
-```python
-db.update(User, where={"id": 1}, age=26, bio="updated")
-```
-:::
+条件（`where`）に一致するレコードの指定列（`fields`）を検証後の値に更新します。行ごとに保存すべき値が変わる場合は `QueryValidationError` となり、更新されません。[入力検証](./validation)
 
 ---
 
@@ -235,7 +210,9 @@ user = db.get(User, email="taro@example.com")
 db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc1（リリース候補）** で追加。`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
+1.3.0rc2（リリース候補）では、`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
+
+オプションと同名の列には位置引数で辞書を渡します。例は `db.stream_query(Item, {"page_size": 1}, page_size=128)` です。同一の条件キーの重複や継続分を含む SQL 変数上限の超過は `QueryValidationError` になります。
 
 - 単一の整数主キーを持つ登録済みモデルが対象です。昇順が既定で、`desc=True` で降順になります。`order_by` と `offset` は使えません。
 - `page_size` は1〜1,024の整数、`limit` は全体の上限（0以上の整数または `None`）です。どちらにも `bool` は使えません。`desc` は `bool` です。
@@ -251,7 +228,7 @@ db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs
 db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc1（リリース候補）** で追加。`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
+1.3.0rc2（リリース候補）では、`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
 
 `fields` は重複のない空でない `list[str]` です。形式が不正な場合は `QueryValidationError`、未知の列は `FieldNotFoundError` になります。[同期・非同期の例](./streaming)
 
@@ -276,7 +253,7 @@ def query(model: type[M], *filters: str, limit: Optional[int] = None, offset: Op
 | `limit` | `Optional[int]` | 取得する最大行数。 |
 | `offset` | `Optional[int]` | 取得を開始するオフセット行数。 |
 | `order_by` | `Optional[str]` | ソートに使用するフィールド名。 |
-| `desc` | `bool` | 降順でソートするかどうか。デフォルトは False（昇順）。 **kwargs (Any): キーワード形式のフィルタ条件。 |
+| `desc` | `bool` | 降順でソートするかどうか。デフォルトは False（昇順）。 |
 | `kwargs` |  | キーワード形式のフィルタ条件。 |
 
 #### 戻り値
@@ -298,41 +275,53 @@ db.query(User, order_by="id", limit=20, offset=40)  # ページネーション
 
 ---
 
+### `select_as`
+
+```python
+db.select_as(model, result_model, *, fields=None, where=None, order_by=None, desc=False, limit=None, offset=None)
+```
+
+登録済みモデルから必要列を復号し、返却モデルで検証したリストを返します。返却モデルは登録不要。既定では文字列の検証用別名やフィールド名を使います。複雑な別名は `fields` に元の列名を指定します。失敗時は `ValidationError` の `loc` 先頭に結果の行番号が入ります。 [実行例と制約](./read_options)
+
+---
+
+### `aggregate`
+
+```python
+db.aggregate(model, field, *, functions=("count", "sum", "min", "max"), where=None)
+```
+
+数値1列を SQL で集計し、指定した関数名と結果の辞書を返します。NULL を除き、対象の値がなければ count は 0、ほかは `None` です。型は `int` または `float` で、NULL 許容も指定できます。行ごとのモデル検証は行いません。 [実行例と制約](./read_options)
+
+---
+
+### `get_many`
+
+```python
+db.get_many(model, keys, *, require_all=False, chunk_size=900)
+```
+
+主キーと同じ型の `int`、`str`、`bytes` の値をリストかタプルで渡します。1つのトランザクションで分割取得し、入力順のリストを返します。重複は同じモデルを共有し、欠損は `None`、`require_all=True` なら最初の欠損キーで `KeyError` です。文字列は完全一致です。 [実行例と制約](./read_options)
+
+---
+
+### `page_after`
+
+```python
+db.page_after(model, *, order_by, after=None, desc=False, limit=50, where=None, fields=None)
+```
+
+NULL を許さない整数または文字列の列をリストかタプルで指定し、末尾を整数主キーにします。返り値は `(rows, next_after)`。上限は 1〜1,024 行で、`fields` 指定時は辞書、既定ではモデルです。次の位置が `None` なら終了し、タプルなら同じ条件で `after` に渡します。 [実行例と制約](./read_options)
+
+---
+
 ### `select`
 
 ```python
 def select(model: type[BaseModel], fields: list[str], *filters: str, limit: Optional[int] = None, offset: Optional[int] = None, order_by: Optional[str] = None, desc: bool = False, **kwargs: Any) -> list[dict[str, Any]]
 ```
 
-特定のフィールドのみを辞書のリストとして取得します（部分読み込み）。
-
-大きな行を持つテーブルで、未使用の列をロードするのを避けることができます。
-
-#### 引数名
-
-| 引数名 | 型 | 説明 |
-|---|---|---|
-| `model` | `type[BaseModel]` | 取得対象のモデルクラス。 |
-| `fields` | `list[str]` | 取得するフィールド名のリスト。 |
-| `filters` | `str` | 文字列形式のフィルタ条件。 |
-| `limit` | `Optional[int]` | 取得する最大行数。 |
-| `offset` | `Optional[int]` | オフセット。 |
-| `order_by` | `Optional[str]` | ソートに使用するフィールド名。 |
-| `desc` | `bool` | 降順にするかどうか。 **kwargs (Any): キーワード形式のフィルタ条件。 |
-| `kwargs` |  | キーワード形式のフィルタ条件。 |
-
-#### 戻り値
-
-**Type:** `list[dict[str, Any]]`
-
-list[dict[str, Any]]: 指定されたフィールドを含む辞書のリスト。
-
-::: tip 使用例
-```python
-db.select(Article, ["title", "views"], author="neko", order_by="views", desc=True)
-db.select(Article, ["title"], "views > 100")
-```
-:::
+指定した列だけを復号し、辞書のリストとして返します。空リストは `QueryValidationError`、重複した列は辞書の1キーになります。`stream_select()` は重複を拒否します。非同期版はコルーチンの実行開始後、最初の待機前に列リストをコピーします。
 
 ---
 
@@ -351,7 +340,7 @@ FTS5の `MATCH` を使用し、BM25アルゴリズムでランク付け（`ORDER
 | 引数名 | 型 | 説明 |
 |---|---|---|
 | `model` | `type[M]` | 検索対象のモデルクラス。 |
-| `query` | `str` | FTS5検索クエリ文字列。 limit (Optional[int]): 取得する最大行数。 |
+| `query` | `str` | FTS5検索クエリ文字列。 |
 | `limit` | `Optional[int]` | 取得する最大行数。 |
 
 #### 戻り値
@@ -443,6 +432,26 @@ if db.exists(User, email="taro@example.com"):
 
 ## メンテナンス
 
+### `plan_migration`
+
+```python
+def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
+```
+
+`db.plan_migration(Model, fill=None)` はデータベースを変更せずに移行計画を返します。`plan.blocked` に停止理由、`plan.has_destructive` に許可が必要な変更の有無が入ります。`plan.sql` に Python でのコピーや検証は含まれません。
+
+---
+
+### `migrate`
+
+```python
+def migrate(model: type[BaseModel], *, allow_destructive: bool = False, dry_run: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
+```
+
+`db.migrate(Model, backup=True)` は変更前にバックアップを作成して移行します。列の削除などには `allow_destructive=True` が必要です。再構築時は定義が一致するモデル索引を復元します。新しい索引を作成するため実行後に `register()` してください。[移行の制約と手順](./error_handling)
+
+---
+
 ### `rebuild_fts`
 
 ```python
@@ -501,54 +510,6 @@ db.execute_raw("SELECT count(*) AS n FROM user WHERE age > ?", (18,))
 ---
 
 ## その他のメソッド
-
-### `plan_migration`
-
-```python
-def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
-```
-
-既存テーブルをモデルに合わせるための手順を、DBを変更せずに返します。
-
-Return the steps needed to bring an existing table in line with ``model`` without
-changing the database. Print the result or read ``plan.sql`` to review it.
-``fill`` is the same mapping you would pass to ``migrate()``.
-
----
-
-### `migrate`
-
-```python
-def migrate(model: type[BaseModel], *, allow_destructive: bool = False, dry_run: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
-```
-
-既存テーブルをモデルの定義に合わせます。実行後に ``register()`` を呼んでください。
-
-カラム追加・カラム名の変更のようにデータを失わない変更は、そのまま実行されます。
-カラム削除・型変更・NOT NULLの追加は ``allow_destructive=True`` が必要です。
-すべての変更は1つのトランザクションで実行され、失敗すると元に戻ります。
-
-型から推測できない部分は利用者が指定します。
-
-* カラム名の変更: モデルに ``__nyan_renames__ = {"新しい名前": "古い名前"}`` を書く。
-* 新しいカラムや型を変えるカラムの値: ``fill={"カラム名": 値 または 関数(row)}``。
-  関数には既存の行(カラム名→保存されている値の辞書)が渡されます。
-
-#### 引数名
-
-| 引数名 | 型 | 説明 |
-|---|---|---|
-| `model` | `type[BaseModel]` | 合わせる先のPydanticモデル。 |
-| `allow_destructive` | `bool` | データが変わる・失われる可能性のある変更を許可します。 |
-| `dry_run` | `bool` | Trueの場合は計画だけを返し、DBは変更しません。 |
-| `backup` | `bool \| str \| os.PathLike[str] \| None` | Trueで ``<DBファイル>.bak-<日時>`` に、文字列/パスでその場所に、 変更の前にDBをコピーします(``VACUUM INTO``)。既定は行いません。 |
-| `fill` | `Optional[Mapping[str, Any]]` | 上記のとおり、カラムごとの値の指定。すでに移行済みのカラムは無視されるので、 起動時のコードに残しておいても再実行できます。 |
-
-::: warning 例外
-- MigrationError: 実行できない変更がある、許可が足りない、または途中で失敗した場合。
-:::
-
----
 
 ### `atomic`
 

@@ -146,46 +146,79 @@ def check_fts_schema(
 
 # ── indexes ─────────────────────────────────────────────────────────────── #
 
-def model_to_indexes(model: type[BaseModel]) -> list[str]:
-    """Generate ``CREATE [UNIQUE] INDEX IF NOT EXISTS …`` statements."""
-    table  = model_to_table_name(model)
-    pk     = get_primary_key(model)
-    hints  = model_hints(model)
-    stmts: list[str] = []
+def _indexes(model: type[BaseModel]) -> dict[str, tuple[tuple[str, ...], bool]]:
+    table = model_to_table_name(model)
+    pk = get_primary_key(model)
+    hints = model_hints(model)
+    specs: dict[str, tuple[tuple[str, ...], bool]] = {}
 
-    # Per-field indexes from Indexed[T] / UniqueIndexed[T]
-    for field_name, annotation in hints.items():
-        if field_name == pk:
-            continue
-        indexed, unique = is_indexed(annotation)
-        if not indexed:
-            continue
-        u   = "UNIQUE " if unique else ""
-        idx = f"idx_{table}_{field_name}"
-        stmts.append(
-            f'CREATE {u}INDEX IF NOT EXISTS "{idx}" ON "{table}"("{field_name}")'
-        )
+    def add(fields: tuple[str, ...], unique: bool) -> None:
+        for name in fields:
+            quote_identifier(name)
+        index = f'idx_{table}_{"_".join(fields)}'
+        if specs.setdefault(index, (fields, unique)) != (fields, unique):
+            raise SchemaMismatchError(f"Conflicting declarations for index {index}")
 
-    # Composite indexes from __nyan_indexes__
+    for name, hint in hints.items():
+        indexed, unique = is_indexed(hint)
+        if indexed and name != pk:
+            add((name,), unique)
     for ci in getattr(model, "__nyan_indexes__", []):
         if not isinstance(ci, CompositeIndex):
             continue
-        missing = [field for field in ci.fields if field not in hints]
+        missing = [name for name in ci.fields if name not in hints]
         if missing:
             raise ValueError(
                 f"Composite index contains unknown fields {missing}; "
                 f"available fields: {list(hints)}"
             )
-        for field in ci.fields:
-            quote_identifier(field)
-        u       = "UNIQUE " if ci.unique else ""
-        idx     = f'idx_{table}_{"_".join(ci.fields)}'
-        col_sql = ", ".join(f'"{f}"' for f in ci.fields)
-        stmts.append(
-            f'CREATE {u}INDEX IF NOT EXISTS "{idx}" ON "{table}"({col_sql})'
-        )
+        add(ci.fields, ci.unique)
+    return specs
 
-    return stmts
+
+def model_to_indexes(model: type[BaseModel], *, only: set[str] | None = None) -> list[str]:
+    """Generate indexes from the same definitions used for validation."""
+    table = model_to_table_name(model)
+    statements = []
+    for name, (fields, unique) in _indexes(model).items():
+        if only is not None and name.lower() not in only:
+            continue
+        cols = ", ".join(quote_identifier(field) for field in fields)
+        modifier = "UNIQUE " if unique else ""
+        statements.append(f'CREATE {modifier}INDEX IF NOT EXISTS "{name}" ON "{table}"({cols})')
+    return statements
+
+
+def check_indexes(conn: Any, model: type[BaseModel]) -> set[str]:
+    """Return names of existing indexes whose full definitions match the model."""
+    expected = _indexes(model)
+    if not expected:
+        return set()
+    table = model_to_table_name(model)
+    indexes = {row["name"].lower(): row for row in conn.execute(f'PRAGMA main.index_list("{table}")')}
+    for name, (fields, unique) in expected.items():
+        actual = indexes.get(name.lower())
+        if actual is None:
+            occupied = conn.execute(
+                "SELECT 1 FROM main.sqlite_master WHERE type IN ('index','table','view') AND name=? COLLATE NOCASE",
+                (name,),
+            )
+            if not occupied:
+                continue
+        else:
+            keys = [col for col in conn.execute(f'PRAGMA main.index_xinfo("{name}")') if col["key"]]
+            if (
+                tuple(col["name"] for col in keys) == fields
+                and all(not col["desc"] and (col["coll"] or "").upper() == "BINARY" for col in keys)
+                and bool(actual["unique"]) == unique
+                and not actual["partial"]
+            ):
+                continue
+        raise SchemaMismatchError(
+            f"Index {name} differs from expected {table}{fields}, unique={unique}. "
+            "Review the existing definition and duplicates before replacing the index."
+        )
+    return {name.lower() for name in expected if name.lower() in indexes}
 
 
 # ── FTS5 virtual table + sync triggers ────────────────────────────────── #
@@ -199,8 +232,12 @@ def model_to_fts5(model: type[BaseModel]) -> tuple[Optional[str], list[str]]:
     if not s_fields:
         return None, []
 
-    fts  = f"{table}_fts"
-    cols = ", ".join(f'"{f}"' for f in s_fields)
+    return _fts_ddl(table, s_fields)
+
+
+def _fts_ddl(table: str, s_fields: list[str]) -> tuple[str, list[str]]:
+    fts = f"{table}_fts"
+    cols = ", ".join(quote_identifier(f) for f in s_fields)
 
     create_fts = (  # nosec B608 -- all identifiers are validated model metadata
         f'CREATE VIRTUAL TABLE IF NOT EXISTS "{fts}" USING fts5(\n'
@@ -243,3 +280,53 @@ def model_to_fts5(model: type[BaseModel]) -> tuple[Optional[str], list[str]]:
     ]
 
     return create_fts, triggers
+
+
+def inspect_fts(conn: Any, table: str) -> tuple[str | None, list[dict[str, Any]]]:
+    """Only accept the previously generated external-content FTS table and trigger set."""
+    fts = f"{table}_fts"
+    names = (fts, *(f"{fts}_{suffix}" for suffix in ("ai", "ad", "au")))
+    # Unqualified DDL would resolve a TEMP object before the persistent table.
+    if conn.execute(
+        "SELECT 1 FROM sqlite_temp_master WHERE name COLLATE NOCASE IN (?,?,?,?,?)",
+        (table, *names),
+    ):
+        raise SchemaMismatchError(f"A temporary object shadows {table} or its FTS objects")
+    # A model named after somebody else's FTS table must not rebuild it as
+    # an ordinary table. SQLite versions before 3.37 lack PRAGMA table_list.
+    info = conn.execute(f'PRAGMA main.table_list("{table}")')
+    if info:
+        ordinary = info[0]["type"] == "table"
+    else:
+        ordinary = not conn.execute(
+            "SELECT 1 FROM main.sqlite_master WHERE name=? COLLATE NOCASE "
+            "AND (type='view' OR sql LIKE 'CREATE VIRTUAL TABLE %')", (table,),
+        )
+    if not ordinary:
+        raise SchemaMismatchError(f"{table} is not an ordinary table")
+    rows = conn.execute(
+        "SELECT name AS name, sql AS sql, tbl_name AS owner, type AS kind FROM main.sqlite_master "
+        "WHERE name COLLATE NOCASE IN (?,?,?,?)", names,
+    )
+    if not rows:
+        return None, []
+
+    def normalized(sql: str) -> str:
+        return " ".join(sql.replace(" IF NOT EXISTS ", " ", 1).split())
+
+    error = SchemaMismatchError(f"Cannot confirm ownership of {fts} and its triggers for {table}")
+    objects = {row["name"]: row for row in rows}
+    if len(rows) != len(names) or set(objects) != set(names) or objects[fts]["kind"] != "table":
+        raise error
+    columns = conn.execute(f'PRAGMA main.table_info("{fts}")')
+    fields = [col["name"] for col in columns]
+    if not fields or not all(_IDENTIFIER_PATTERN.fullmatch(name) for name in fields):
+        raise error
+    ddl, triggers = _fts_ddl(table, fields)
+    for name, statement in zip(names, (ddl, *triggers)):
+        obj = objects[name]
+        if normalized(obj["sql"] or "") != normalized(statement):
+            raise error
+        if name != fts and (obj["kind"] != "trigger" or obj["owner"] != table):
+            raise error
+    return objects[fts]["sql"], columns

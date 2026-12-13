@@ -1,6 +1,6 @@
 # Read large result sets from one snapshot
 
-**1.3.0rc1 (release candidate, 2026-12-13)** adds `stream_query()` for validated models and `stream_select()` for dictionaries of selected fields. Both yield one row at a time in integer primary key order without keeping a list of every match. Install this version in a dedicated virtual environment with `python -m pip install "nyansqlite==1.3.0rc1"`.
+**1.3.0rc2 (release candidate, 2026-12-13)** offers `stream_query()` for validated models and `stream_select()` for dictionaries of selected fields. Both yield one row at a time in integer primary key order without keeping a list of every match. Use a dedicated environment. Run `python -m pip install .` from the RC2 source directory before publication or `python -m pip install "nyansqlite==1.3.0rc2"` after publication on PyPI.
 
 | Task | Method | What to expect |
 | --- | --- | --- |
@@ -86,6 +86,38 @@ asyncio.run(main())
 - `stream_query()` uses the same decoding and model validation as `query()` on each page. If validation fails, iteration raises the error before yielding any row from that page. Files already written remain changed. To publish only complete exports, write to a temporary file and replace the destination on success.
 - `stream_select()` applies the same per-field decoders as `select()` and skips full model validation. Pass a nonempty `list[str]` of distinct field names in `fields`. Malformed lists raise `QueryValidationError`. Unknown fields raise `FieldNotFoundError`. The stream fetches the key internally for paging and only includes it in the dictionary if requested in `fields`.
 - Unless `limit=0`, the first iteration checks that the table still has a single `INTEGER PRIMARY KEY`. A mismatched key definition or a non-integer stored key raises `SchemaMismatchError`. SQLite can allow NULL in an existing column declared `INTEGER PRIMARY KEY DESC`. A NULL key in the filtered, limited result triggers this error even at a descending page boundary.
+
+## Reserved names and SQL parameter limits
+
+`stream_query()` takes `page_size`, `limit` and `desc` as options. `query(Setting, page_size=1)` filters a column, while `stream_query(Setting, page_size=1)` fetches one row per page. **RC2 accepts a positional mapping for column filters**. In `stream_select()`, put the mapping after the list of fields.
+
+```python
+from nyansqlite import NyanSQLite
+from pydantic import BaseModel
+
+
+class Setting(BaseModel):
+    id: int
+    page_size: int
+    limit: int
+    desc: bool
+
+
+with NyanSQLite() as db:
+    db.register(Setting)
+    db.insert_many([
+        Setting(id=1, page_size=1, limit=2, desc=True),
+        Setting(id=2, page_size=2, limit=2, desc=False),
+    ])
+    with db.stream_query(Setting, {"page_size": 1, "limit": 2}, page_size=16) as rows:
+        assert [row.id for row in rows] == [1]
+    with db.stream_select(Setting, ["id"], {"desc": True}, desc=False) as rows:
+        assert list(rows) == [{"id": 1}]
+```
+
+Mappings use string keys and support operators such as `__gte`. Combine them with simple comparison strings and keyword filters. Repeating a filter key across mappings or between a mapping and a keyword raises `QueryValidationError`.
+
+On the first iteration the client checks the parameter budget for the filters plus one parameter for page width and, if another page is possible, one for the continuation key. If the limit would be exceeded, `QueryValidationError` is raised before yielding a row. A zero `limit` skips the read. For a long list of primary keys alone, [`get_many()`](read_options.md) can split the work into chunks, but retains the result list.
 
 ## Snapshot and cleanup
 

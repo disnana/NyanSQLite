@@ -26,13 +26,13 @@ with NyanSQLite("app.db") as db:
 
 For ordinary models, `update()` validates the types and constraints of changed fields. With custom field or model validators or model configuration, it validates affected rows inside the transaction before writing. A validation failure leaves the rows unchanged.
 
-An exception inside `atomic()` rolls the transaction back. The async client also keeps the connection protected until an in-flight SQLite call completes after cancellation.
+An exception that propagates out of `atomic()` rolls back the block. The async client also keeps the connection protected until an in-flight SQLite call completes after cancellation.
 
 See the [exception reference](exceptions.md) for the available classes.
 
 ## When a column disappears after registration
 
-**1.3.0rc1 (release candidate)** qualifies column references in generated SQL. Suppose another connection renames `title` to `subject` after registration. With SQLite’s double-quoted string compatibility (DQS), `SELECT "title" FROM "article"` could return the literal string `"title"` for every row. The qualified reference in `SELECT "article"."title" FROM "article"` fails if the column is missing.
+**1.3.0rc2 (release candidate)** qualifies column references in generated SQL. Suppose another connection renames `title` to `subject` after registration. With SQLite’s double-quoted string compatibility (DQS), `SELECT "title" FROM "article"` could return the literal string `"title"` for every row. The qualified reference in `SELECT "article"."title" FROM "article"` fails if the column is missing.
 
 - This covers full model reads with `query()`, `get()`, `search()` and `stream_query()`, requested columns in `select()` and `stream_select()`, filters and ordering. Update and delete predicates also resolve actual columns. SQL passed to `execute_raw()` and connection DQS settings remain unchanged.
 - Missing references raise `apsw.SQLError` or `sqlite3.OperationalError`. A snapshot that still sees the old schema may defer the failure until the next read after the block exits. A mismatched primary key definition at the start of a stream raises `SchemaMismatchError`.
@@ -40,6 +40,52 @@ See the [exception reference](exceptions.md) for the available classes.
 - For other models, selecting unaffected fields can succeed even if other columns changed. The `strict_deserialization` option controls how stored values are decoded.
 
 Close active [streaming reads](streaming.md) and confirm that any external migration has finished. Register the current model on a fresh connection. If `register()` raises `SchemaMismatchError`, check whether the model or the table needs updating. To preserve data during a rename, see `__nyan_renames__` below.
+
+## Preflight checks for upgrades from 1.2.1 and RC1
+
+1. Pause writers, restore a backup to a separate location and open it. Keep other processes from writing during migration. If you migrated on an older version, compare the original tables, primary keys, values and indexes. Row counts alone cannot reveal overwritten values.
+2. On the restored copy, run `plan = db.plan_migration(Model, fill=...)` and review `plan.blocked`, `plan.has_destructive`, `plan.sql` and `plan.describe()`. The SQL list omits Python row conversions and checks. Registration may still create missing tables or indexes even when the migration plan is empty.
+3. Older versions could store `Optional[UniqueIndexed[int]]` or `Optional[Annotated[int, ...]]` as TEXT. RC2 resolves these annotations to INTEGER. Check the original values and search for duplicates after conversion. For instance, `"01"` and `"1"` both become 1.
+4. Rehearse migration and registration on the copy. Reopen the database and compare values, primary keys, unique constraints and search results. If anything differs unexpectedly, review the plan before touching the original.
+
+This in-memory example stops after detecting a duplicate in an older schema. SQLite can cast nonnumeric strings to integers, so validate the original values separately for real data.
+
+```python
+from typing import Optional
+from pydantic import BaseModel
+from nyansqlite import NyanSQLite, UniqueIndexed
+
+
+class Member(BaseModel):
+    id: int
+    code: Optional[UniqueIndexed[int]]
+
+
+with NyanSQLite() as db:
+    db.execute_raw('CREATE TABLE member (id INTEGER PRIMARY KEY, code TEXT)')
+    db.execute_raw('INSERT INTO member VALUES (?, ?), (?, ?)', (1, "01", 2, "1"))
+    plan = db.plan_migration(Member)
+    print(plan.blocked, plan.has_destructive, plan.sql)
+    duplicates = db.execute_raw(
+        'SELECT CAST(code AS INTEGER) AS n, COUNT(*) AS copies FROM member '
+        'WHERE code IS NOT NULL GROUP BY CAST(code AS INTEGER) HAVING COUNT(*) > 1'
+    )
+    assert duplicates == [{"n": 1, "copies": 2}]
+```
+
+### When automatic migration stops
+
+| Finding | Next step |
+| --- | --- |
+| Index with the expected name but different table, column order, uniqueness, collation, direction or partial predicate | Inspect `PRAGMA index_list` and `PRAGMA index_xinfo`. When changing `Indexed` to or from `UniqueIndexed`, resolve duplicates, install the intended index manually and check again. |
+| Ordinary table named like `audit_fts`, unverified FTS5 table or trigger ownership, or a working name already in use | Identify each object's purpose before renaming or migrating it manually. Avoid dropping objects solely because of their names. |
+| Rebuilding a table with inbound or outbound foreign keys, generated columns, custom triggers, non-model indexes or table-level UNIQUE constraints | Plan a manual migration that preserves the related tables and foreign keys. Inventory and verify custom triggers and indexes outside the model as well. |
+
+A rebuild with `fill` in RC2 includes the minimum integer primary key and rows with NULL in a user-defined `rowid` column. It checks counts and preserved keys before replacing the table.
+
+The default `register()` raises `SchemaMismatchError` for conflicting index definitions or unverified FTS ownership. If `plan.blocked` contains reasons, `migrate()` and registration with automatic migration stop with `MigrationError`. Setting `allow_destructive=True` cannot override a blocked plan.
+
+`register(Model, on_mismatch="migrate")` applies migration, index creation and FTS registration in one transaction. If a unique index fails to build, column additions roll back too. Separate calls to `migrate()` and `register()` commit separately unless you wrap them in `atomic()`. Take any backup before entering a transaction.
 
 ## Schema migration
 
@@ -113,7 +159,7 @@ print(result.backup_path)
 db.register(User)
 ```
 
-- `__nyan_renames__` and `fill=` are ignored for columns that are already migrated, so they can stay in your start-up code and run again safely.
+- `__nyan_renames__` and `fill=` are ignored for columns that have already migrated. RC2 skips unused fill callbacks. Earlier versions could overwrite existing values in a later migration, so supply only the columns you intend to change.
 - Values returned by `fill=` are checked against the new column type. A mismatch raises `MigrationError` and rolls everything back.
 - A migration that uses `fill=` still needs `allow_destructive=True` when it drops columns or changes types.
 
@@ -123,11 +169,11 @@ Each of these lines is an independent option. Choose the one that matches your m
 
 ```python
 db.register(User)                                   # default: SchemaMismatchError on a mismatch
-db.register(User, on_mismatch="migrate")            # apply data-preserving changes automatically
+db.register(User, on_mismatch="migrate")            # apply changes that need no destructive opt-in
 db.register(User, on_mismatch="migrate", allow_destructive=True)   # also drops and type changes
 ```
 
-Even with `on_mismatch="migrate"`, changes that can alter data need `allow_destructive=True`. `allow_destructive`, `backup`, and `fill` are passed to `migrate()`.
+Even with `on_mismatch="migrate"`, column drops and type changes require `allow_destructive=True`. `allow_destructive`, `backup`, and `fill` are passed to `migrate()`.
 
 ### Backup
 

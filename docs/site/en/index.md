@@ -13,7 +13,7 @@ hero:
       text: Get Started
       link: /en/guide
     - theme: alt
-      text: 1.3.0rc1 changes
+      text: 1.3.0rc2 changes
       link: /en/changelog
     - theme: alt
       text: GitHub
@@ -23,6 +23,9 @@ features:
   - title: "Model registration"
     details: "Create tables from type hints and check existing schemas at registration."
     link: /en/guide
+  - title: "Lists, aggregates and paging"
+    details: "Validate a summary, compute totals in SQL and page through records with tied timestamps."
+    link: /en/read_options
   - title: "Streaming reads"
     details: "Iterate over validated models or selected fields in integer primary key order."
     link: /en/streaming

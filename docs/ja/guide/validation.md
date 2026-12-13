@@ -49,6 +49,38 @@ except ValidationError as e:
     print(f"更新失敗: {e}")
 ```
 
+### 検証後に保存される値
+
+RC2 の `update()` は行全体の検証が必要な場合も、変換後の指定列の値を保存します。下の例では文字列を真偽値に変換します。`strict=True` など、モデルの設定で文字列を許可していない場合は入力時に真偽値を渡してください。
+
+```python
+from nyansqlite import NyanSQLite
+from pydantic import BaseModel, ConfigDict
+
+
+class Flag(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: int
+    active: bool
+
+
+with NyanSQLite() as flags:
+    flags.register(Flag)
+    flags.insert(Flag(id=1, active=True))
+    changed = flags.update(Flag, where={"id": 1}, active="false")
+    assert changed == 1
+    assert flags.get(Flag, id=1).active is False
+    assert flags.count(Flag, active=False) == 1
+```
+
+複数行の検証後に異なる保存値が必要な場合は、一括で同じ値を設定できないため `QueryValidationError` になります。対象を主キーで指定して1件ずつ更新し、まとめて確定したい場合は `atomic()` を使ってください。
+
+### NULL 許容と索引
+
+RC2 は `Optional[Indexed[int]]`、`Optional[UniqueIndexed[int]]`、`Optional[Searchable[str]]` の内側の指定を解釈します。`Optional` で NULL を許しても Pydantic の引数を省略できるとは限りません。省略時の値は `= None` などで指定します。旧版からの更新では列型と一意性を再確認します。
+
+返却用モデルだけの検証は [`select_as()`](read_options.md) で指定できます。
+
 ## 複雑な型のバリデーション
 
 リストや辞書は JSON で保存します。文字列の列挙値を含む場合は、以下のように `str` を継承することで JSON に文字列として保存できます。

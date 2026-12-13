@@ -2,7 +2,7 @@
 
 A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly as database schemas, providing type safety and high performance.
 
-[Changes and options in 1.3.0rc1](./changelog) · [Choosing between models and selected columns](./streaming)
+[Changes and options in 1.3.0rc2](./changelog) · [Lists, aggregates and pagination](./read_options) · [Choosing between models and selected columns](./streaming)
 
 ## Table of Contents
 
@@ -13,6 +13,7 @@ A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly
   - [Tutorial](./tutorial)
   - [Validation](./validation)
   - [Async Support](./async)
+  - [Lists, aggregates and pagination](./read_options)
   - [Streaming Reads](./streaming)
   - [Transactions](./transactions)
   - [Error Handling](./error_handling)
@@ -58,13 +59,13 @@ python -m pip install nyansqlite
 
 Use Python 3.9 or later. The standard install includes `apsw>=3.40.0.0` and `pydantic>2.0.0`.
 
-To try the **1.3.0rc1 release candidate (2026-12-13)**, pin its version in a separate virtual environment.
+To try the **1.3.0rc2 release candidate (2026-12-13)**, use a separate virtual environment. Before publication, run `python -m pip install .` from the RC2 source directory. Once available on PyPI, pin the version as follows.
 
 ```bash
-python -m pip install "nyansqlite==1.3.0rc1"
+python -m pip install "nyansqlite==1.3.0rc2"
 ```
 
-Existing 1.2.1 models require no data conversion. Try `register()` on a copy of your existing database to check the schema. If your application imports `orjson`, declare it directly.
+When upgrading from stable 1.2.1 or RC1, run the default `register()` on a copy of the database. RC2 interprets types and indexes differently for annotations such as `Optional[UniqueIndexed[int]]`. Check column types, duplicate values and existing full-text tables before enabling automatic migrations. If your application imports `orjson`, declare it directly.
 
 ---
 
@@ -116,7 +117,8 @@ For more detailed information, please refer to the following guides:
 - **[Tutorial](./tutorial)**: Extended examples including multiple tables and advanced features.
 - **[Validation](./validation)**: Schema validation and data handling with Pydantic.
 - **[Async Support](./async)**: Using NyanSQLite in asynchronous environments.
-- **[Streaming Reads](./streaming)** — Iterate over models or selected fields in 1.3.0rc1 (release candidate).
+- **[Lists, aggregates and pagination](./read_options)** — Validate summaries, aggregate amounts, batch records and request a following page.
+- **[Streaming Reads](./streaming)** — Iterate over models or selected fields in 1.3.0rc2 (release candidate).
 - **[Transactions](./transactions)**: Ensuring data integrity and optimizing bulk writes.
 - **[Error Handling](./error_handling)**: Handling exceptions and troubleshooting.
 - **[Best Practices](./best_practices)**: Recommended patterns for production use.

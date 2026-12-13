@@ -28,9 +28,9 @@ class NyanSQLite:
 ```python
 def register(self, model: type[BaseModel], *, on_mismatch="error", allow_destructive=False, backup=None, fill=None) -> None
 ```
-Pydanticモデルを登録し、対応するテーブル、インデックス、FTS5仮想テーブルを自動的に作成します。
+Pydantic モデルを登録し、対応するテーブル、インデックス、FTS5 仮想テーブルを作成します。クラス名から表名を生成します。`__tablename__` で上書きできません。1.3.0rc2 では登録時の自動移行と索引作成を一括で確定し、所有を確認できない FTS5 用の表や定義が違う同名索引がある場合は停止します。
 
-既定ではスキーマが異なると `SchemaMismatchError` になります。登録後に別接続で列を変更すると、1.3.0rc1 以降の生成 SQL は通常の列が消えていれば参照時にバックエンドの例外を返します。[再登録と移行手順](../guide/error_handling.md)
+既定ではスキーマが異なると `SchemaMismatchError` になります。登録後に別接続で列を変更すると、1.3.0rc2 の生成 SQL は通常の列が消えていれば参照時にバックエンドの例外を返します。[再登録と移行手順](../guide/error_handling.md)
 
 ### `insert`
 ```python
@@ -56,13 +56,47 @@ Djangoライクなフィルタリングを使用してデータを検索し、�
 - `order_by`: ソート対象のフィールド名。
 - `desc`: `True` の場合、降順でソート。
 
+### `select_as`
+
+```python
+db.select_as(model, result_model, *, fields=None, where=None, order_by=None, desc=False, limit=None, offset=None)
+```
+
+登録済みモデルから必要列を復号し、返却モデルで検証したリストを返します。返却モデルは登録不要。既定では文字列の検証用別名やフィールド名を使います。複雑な別名は `fields` に元の列名を指定します。失敗時は `ValidationError` の `loc` 先頭に結果の行番号が入ります。 [実行例と制約](../guide/read_options.md)
+
+### `aggregate`
+
+```python
+db.aggregate(model, field, *, functions=("count", "sum", "min", "max"), where=None)
+```
+
+数値1列を SQL で集計し、指定した関数名と結果の辞書を返します。NULL を除き、対象の値がなければ count は 0、ほかは `None` です。型は `int` または `float` で、NULL 許容も指定できます。行ごとのモデル検証は行いません。 [実行例と制約](../guide/read_options.md)
+
+### `get_many`
+
+```python
+db.get_many(model, keys, *, require_all=False, chunk_size=900)
+```
+
+主キーと同じ型の `int`、`str`、`bytes` の値をリストかタプルで渡します。1つのトランザクションで分割取得し、入力順のリストを返します。重複は同じモデルを共有し、欠損は `None`、`require_all=True` なら最初の欠損キーで `KeyError` です。文字列は完全一致です。 [実行例と制約](../guide/read_options.md)
+
+### `page_after`
+
+```python
+db.page_after(model, *, order_by, after=None, desc=False, limit=50, where=None, fields=None)
+```
+
+NULL を許さない整数または文字列の列をリストかタプルで指定し、末尾を整数主キーにします。返り値は `(rows, next_after)`。上限は 1〜1,024 行で、`fields` 指定時は辞書、既定ではモデルです。次の位置が `None` なら終了し、タプルなら同じ条件で `after` に渡します。 [実行例と制約](../guide/read_options.md)
+
 ### `stream_query`
 
 ```python
 db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc1（リリース候補）** で追加。`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
+1.3.0rc2（リリース候補）では、`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
+
+オプションと同名の列には位置引数で辞書を渡します。例は `db.stream_query(Item, {"page_size": 1}, page_size=128)` です。同一の条件キーの重複や継続分を含む SQL 変数上限の超過は `QueryValidationError` になります。
 
 - 単一の整数主キーを持つ登録済みモデルが対象です。昇順が既定で、`desc=True` で降順になります。`order_by` と `offset` は使えません。
 - `page_size` は1〜1,024の整数、`limit` は全体の上限（0以上の整数または `None`）です。どちらにも `bool` は使えません。`desc` は `bool` です。
@@ -76,7 +110,7 @@ db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs
 db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc1（リリース候補）** で追加。`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
+1.3.0rc2（リリース候補）では、`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
 
 `fields` は重複のない空でない `list[str]` です。形式が不正な場合は `QueryValidationError`、未知の列は `FieldNotFoundError` になります。[同期・非同期の例](../guide/streaming.md)
 
@@ -90,7 +124,7 @@ def get(self, model: type[M], *filters: str, **kwargs: Any) -> Optional[M]
 ```python
 def update(self, model: type[BaseModel], where: dict[str, Any], **fields: Any) -> int
 ```
-条件（`where`）に一致するレコードを指定した値（`fields`）で更新します。
+条件（`where`）に一致するレコードの指定列（`fields`）を検証後の値に更新します。行ごとに保存すべき値が変わる場合は `QueryValidationError` となり、更新されません。[入力検証](../guide/validation.md)
 
 ### `delete`
 ```python
@@ -124,7 +158,7 @@ def exists(self, model: type[BaseModel], *filters: str, **kwargs: Any) -> bool
 ```python
 def select(self, model: type[BaseModel], fields: list[str], *filters: str, limit: Optional[int] = None, offset: Optional[int] = None, order_by: Optional[str] = None, desc: bool = False, **kwargs: Any) -> list[dict[str, Any]]
 ```
-特定のフィールドのみを取得し、辞書のリストとして返します。
+指定した列だけを復号し、辞書のリストとして返します。空リストは `QueryValidationError`、重複した列は辞書の1キーになります。`stream_select()` は重複を拒否します。非同期版はコルーチンの実行開始後、最初の待機前に列リストをコピーします。
 
 ---
 
@@ -144,11 +178,11 @@ def vacuum(self) -> None
 
 ### `plan_migration`
 
-`db.plan_migration(Model, fill=None)` はデータベースを変更せずに移行計画を返します。`plan.sql` で SQL を確認できます。
+`db.plan_migration(Model, fill=None)` はデータベースを変更せずに移行計画を返します。`plan.blocked` に停止理由、`plan.has_destructive` に許可が必要な変更の有無が入ります。`plan.sql` に Python でのコピーや検証は含まれません。
 
 ### `migrate`
 
-`db.migrate(Model, backup=True)` は変更前にバックアップを作成して移行します。列の削除などには `allow_destructive=True` が必要です。実行後に `register()` してください。[移行の制約と手順](../guide/error_handling.md)
+`db.migrate(Model, backup=True)` は変更前にバックアップを作成して移行します。列の削除などには `allow_destructive=True` が必要です。再構築時は定義が一致するモデル索引を復元します。新しい索引を作成するため実行後に `register()` してください。[移行の制約と手順](../guide/error_handling.md)
 
 ### `atomic`
 

@@ -39,9 +39,9 @@ The `db.backend` property returns the backend name (`"apsw"` or `"sqlite3"`). Ma
 def register(model: type[BaseModel], *, on_mismatch: str = 'error', allow_destructive: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> None
 ```
 
-Registers a Pydantic model and automatically creates the corresponding table, indexes, and FTS5 virtual table.
+Registers a model and creates its table, indexes and FTS5 virtual table. Table names are derived from class names. There is no `__tablename__` override. RC2 commits automatic migration and index creation together. Unverified FTS ownership and conflicting index definitions block registration.
 
-By default, schema mismatches raise `SchemaMismatchError`. In 1.3.0rc1, if another connection changes columns after registration, generated SQL raises a backend error when referencing a missing ordinary column. See [registration and migration](./error_handling).
+By default, schema mismatches raise `SchemaMismatchError`. In 1.3.0rc2, if another connection changes columns after registration, generated SQL raises a backend error when referencing a missing ordinary column. See [registration and migration](./error_handling).
 
 ---
 
@@ -93,13 +93,7 @@ Inserts a list of one model type in a single transaction and returns the count. 
 def update(model: type[BaseModel], where: dict[str, Any], **fields: Any) -> int
 ```
 
-Updates records matching the `where` criteria with the specified `fields`.
-
-::: tip Example
-```python
-db.update(User, where={"id": 1}, age=26, bio="updated")
-```
-:::
+Persists the validated values of the requested fields on matching records. If rows require different values, `QueryValidationError` stops the update. See [validation](./validation).
 
 ---
 
@@ -147,7 +141,9 @@ user = db.get(User, email="taro@example.com")
 db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc1 (release candidate)**. Open with `with` to iterate over validated models using the same filters as `query()`. With `NyanSQLiteAIO` use `async with` and `async for`. Iterate inside the block on the thread or task that opened it.
+**1.3.0rc2 (release candidate)**. Open with `with` to iterate over validated models using the same filters as `query()`. With `NyanSQLiteAIO` use `async with` and `async for`. Iterate inside the block on the thread or task that opened it.
+
+Filter on a field sharing an option name with a positional mapping, as in `db.stream_query(Item, {"page_size": 1}, page_size=128)`. Duplicate filter keys and a parameter count exceeding the SQL limit including continuation raise `QueryValidationError`.
 
 - Register a model with a single integer primary key. The default order is ascending. Set `desc=True` for descending order. Custom `order_by` and `offset` are unsupported.
 - `page_size` takes an integer from 1 to 1,024. `limit` caps the entire result and takes a nonnegative integer or `None`. Neither accepts `bool`. `desc` takes a `bool`.
@@ -163,7 +159,7 @@ db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs
 db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc1 (release candidate)**. Use the same filters, paging options and context managers as `stream_query()`. Each row is a dictionary decoded like `select()`, without full model validation. The stream reads the primary key internally and only returns requested fields.
+**1.3.0rc2 (release candidate)**. Use the same filters, paging options and context managers as `stream_query()`. Each row is a dictionary decoded like `select()`, without full model validation. The stream reads the primary key internally and only returns requested fields.
 
 `fields` must be a nonempty `list[str]` of distinct names. Malformed lists raise `QueryValidationError` and unknown fields raise `FieldNotFoundError`. [Sync and async examples](./streaming)
 
@@ -196,20 +192,53 @@ db.query(User, order_by="id", limit=20, offset=40)
 
 ---
 
+### `select_as`
+
+```python
+db.select_as(model, result_model, *, fields=None, where=None, order_by=None, desc=False, limit=None, offset=None)
+```
+
+Decode selected fields from a registered model and validate the list against the result model. Only register the source. Inference uses string validation aliases or field names. Supply source names in `fields` for complex aliases. On validation failure, each `loc` in `ValidationError` starts with a result row index. [Examples and constraints](./read_options)
+
+---
+
+### `aggregate`
+
+```python
+db.aggregate(model, field, *, functions=("count", "sum", "min", "max"), where=None)
+```
+
+Compute statistics for one int or float field in SQL. Return a dictionary keyed by the requested function names. Nullable fields are supported. NULL is ignored. With no values, count is zero and the other results are `None`. This skips per-row validation. [Examples and constraints](./read_options)
+
+---
+
+### `get_many`
+
+```python
+db.get_many(model, keys, *, require_all=False, chunk_size=900)
+```
+
+Pass a list or tuple of keys matching the single int, str or bytes primary key. Read chunks in one transaction and return a list in input order. Duplicate positions share an instance. Missing keys produce `None` or, with `require_all=True`, a `KeyError` for the first missing key. Strings match exactly. [Examples and constraints](./read_options)
+
+---
+
+### `page_after`
+
+```python
+db.page_after(model, *, order_by, after=None, desc=False, limit=50, where=None, fields=None)
+```
+
+Order by a list or tuple of non-null int or str fields ending in the single integer primary key. Returns `(rows, next_after)` with a limit of 1–1,024 rows. Set `fields` for dictionaries or omit it for models. Stop at `None`, otherwise pass the tuple as `after` with the same filters and ordering. [Examples and constraints](./read_options)
+
+---
+
 ### `select`
 
 ```python
 def select(model: type[BaseModel], fields: list[str], *filters: str, limit: Optional[int] = None, offset: Optional[int] = None, order_by: Optional[str] = None, desc: bool = False, **kwargs: Any) -> list[dict[str, Any]]
 ```
 
-Retrieves only specific fields and returns them as a list of dictionaries.
-
-::: tip Example
-```python
-db.select(Article, ["title", "views"], author="neko", order_by="views", desc=True)
-db.select(Article, ["title"], "views > 100")
-```
-:::
+Decode selected fields into a list of dictionaries. Empty lists raise `QueryValidationError`. Repeated fields produce one dictionary key each, while `stream_select()` rejects duplicates. The async coroutine copies the list before its first wait once it starts running.
 
 ---
 
@@ -271,6 +300,26 @@ if db.exists(User, email="taro@example.com"):
 
 ## Maintenance
 
+### `plan_migration`
+
+```python
+def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
+```
+
+`db.plan_migration(Model, fill=None)` returns a plan without changing the database. Check `plan.blocked` for reasons to stop and `plan.has_destructive` for changes requiring permission. `plan.sql` omits Python copy operations and checks.
+
+---
+
+### `migrate`
+
+```python
+def migrate(model: type[BaseModel], *, allow_destructive: bool = False, dry_run: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
+```
+
+`db.migrate(Model, backup=True)` creates a backup before applying changes. Dropping columns and other destructive changes require `allow_destructive=True`. Existing indexes matching the model are restored during a rebuild. Register the model after migration to create any new indexes. See [migration constraints and steps](./error_handling).
+
+---
+
 ### `rebuild_fts`
 
 ```python
@@ -310,28 +359,6 @@ db.execute_raw("SELECT count(*) AS n FROM user WHERE age > ?", (18,))
 ---
 
 ## Other Methods
-
-### `plan_migration`
-
-```python
-def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
-```
-
-Return the steps needed to bring an existing table in line with ``model`` without
-changing the database. Print the result or read ``plan.sql`` to review it.
-``fill`` is the same mapping you would pass to ``migrate()``.
-
----
-
-### `migrate`
-
-```python
-def migrate(model: type[BaseModel], *, allow_destructive: bool = False, dry_run: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
-```
-
-`db.migrate(Model, backup=True)` creates a backup before applying changes. Dropping columns and other destructive changes require `allow_destructive=True`. Register the model after migration. See [migration constraints and steps](./error_handling).
-
----
 
 ### `atomic`
 

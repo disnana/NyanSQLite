@@ -89,9 +89,15 @@ with NyanSQLite(":memory:") as db:
     assert db.select(Item, ["id"], order_by="id") == [{"id": 1}, {"id": 3}]
 ```
 
+## Keep operations on the owning task
+
+Inside async `atomic()`, await operations directly from the task that acquired the connection. Passing a coroutine using that connection to `asyncio.gather()` or `create_task()` creates a child that waits for the parent to release the connection. The parent cannot make progress if it also waits for that child. Wait for other tasks outside the block.
+
+In RC2, [`get_many()` and `page_after()`](./read_options) have different snapshot lifetimes. The former covers all chunks in one read transaction. The latter covers a single call. Use a short `atomic()` block if several pages or a page and a total must agree.
+
 ## Transactions during a scan
 
-In 1.3.0rc1 (release candidate), [`stream_query()` and `stream_select()`](./streaming) hold an `atomic()` block across pages. Pages share a transaction. After `break`, leave the streaming block promptly before reusing the connection. If there is an enclosing `atomic()` block, its snapshot stays open until that transaction ends. Watch WAL growth during long reads.
+In 1.3.0rc2 (release candidate), [`stream_query()` and `stream_select()`](./streaming) hold an `atomic()` block across pages. Pages share a transaction. After `break`, leave the streaming block promptly before reusing the connection. If there is an enclosing `atomic()` block, its snapshot stays open until that transaction ends. Watch WAL growth during long reads.
 
 ## Choose a transaction size
 

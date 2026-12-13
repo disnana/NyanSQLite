@@ -4,6 +4,33 @@ outline: [2, 3]
 
 # CHANGELOG
 
+## [1.3.0rc2] - 2026-12-13
+
+**Release candidate.** Use a separate virtual environment. Run `python -m pip install .` from the RC2 source directory or, once published, `python -m pip install "nyansqlite==1.3.0rc2"`. A fresh `python -m pip install nyansqlite` selects the stable version, currently 1.2.1.
+
+### New APIs in both clients
+
+| Use case | Method | Options and result |
+| --- | --- | --- |
+| Validate a list of summaries | `select_as(Model, Result)` | Infer columns or set `fields`. Validate the result model with aliases and defaults. |
+| Aggregate a numeric field | `aggregate(Model, field)` | `functions=("count", "sum", "min", "max")` ignores NULL. Empty input gives count 0 and other values `None`. |
+| Fetch a batch by primary key | `get_many(Model, keys)` | Preserve order, duplicate positions and missing values. `chunk_size=900` and `require_all=False` by default. |
+| Page through a sorted list | `page_after(Model, order_by=("at_us", "id"))` | Supply `after` on later calls. `limit=50` by default. Optional `fields` returns dictionaries. |
+
+Use `where` for field conditions in `select_as`, `aggregate` and `page_after`. Individual page requests can see intervening updates. Use the [read options guide](./read_options) to choose a validation scope and snapshot lifetime.
+
+### Fixes and compatibility
+
+- Protect unrelated tables when their names overlap FTS5 objects. A name alone no longer authorizes a rebuild. Check existing index definitions including uniqueness, table and column order. Rebuilding a table with foreign key relationships, generated columns, custom triggers, non-model indexes or table-level UNIQUE constraints requires a manual migration. Review blocked plans even with `allow_destructive=True`.
+- Rebuild tables with `fill` without skipping the minimum signed integer key or rows with a nullable user-defined `rowid`. Ignore `fill` entries for columns that are already compatible. Registration with `on_mismatch="migrate"` groups migration and index creation in one transaction.
+- Resolve nested `Annotated` metadata inside `Optional`. Save validated update values, including converted booleans. A bulk update that would require different values for different rows raises `QueryValidationError`.
+- Pass a positional mapping to either stream for fields that share option names. Check the SQL parameter budget before emitting the first page, including a continuation key if needed. Empty `select()` field lists raise `QueryValidationError`. Async selection keeps a stable copy of the requested columns.
+- Keep async registration state aligned with completed database work when cancellation occurs. Separate writes from test assertions and clarify the internal stream metadata protocol.
+
+**Upgrading from 1.2.1 or RC1**  On a copy, check primary keys, data, types and indexes, especially nested annotations that previously mapped to TEXT. Compare older migrations against backups to detect lost rows or overwritten fields. RC2 cannot restore missing data. Read the [migration checks](./error_handling), [validation rules](./validation) and [streaming limits](./streaming).
+
+---
+
 ## [1.3.0rc1] - 2026-12-13
 
 Install this [release candidate](https://pypi.org/project/nyansqlite/1.3.0rc1/) with `python -m pip install "nyansqlite==1.3.0rc1"` in a separate environment. Use `python -m pip install nyansqlite` in a fresh environment for the stable version.

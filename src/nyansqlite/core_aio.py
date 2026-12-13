@@ -7,29 +7,26 @@ import re
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from numbers import Integral
-from typing import Any, Optional, TypeVar
+from typing import Any, Optional, TypeVar, Union, overload
 
 from pydantic import BaseModel
 
+from . import _reads
 from ._connection import NyanConnection
 from ._insert import can_bind_fields_directly, insert_dumped_rows, insert_statement, model_insert_row
-from ._migrate import MigrationPlan, run_migration
+from ._migrate import MigrationPlan, register_model, run_migration
 from ._model_sql import model_sql
 from ._projection import decode_projection, decode_small_row, is_identity_projection, projection_sql
 from ._row_validation import direct_row_validator
 from ._schema import (
-    check_fts_schema,
-    check_table_schema,
     get_primary_key,
     model_hints,
-    model_to_ddl,
     model_to_fts5,
-    model_to_indexes,
     model_to_table_name,
 )
-from ._stream import page_reader, projected_reader, stream_rows_aio
-from ._types import compile_deserializer, compile_serializer, serialize_value, small_projection_decoder
-from ._update_validation import needs_row_validation, prepare_update
+from ._stream import page_reader, projected_reader, stream_filters, stream_rows_aio
+from ._types import compile_deserializer, compile_serializer, is_searchable, serialize_value, small_projection_decoder
+from ._update_validation import needs_row_validation, prepare_update, validated_values
 from ._where_order import keyword_order
 from .exceptions import (
     FieldNotFoundError,
@@ -40,6 +37,7 @@ from .exceptions import (
 )
 
 M = TypeVar("M", bound=BaseModel)
+R = TypeVar("R", bound=BaseModel)
 
 
 # ── WHERE clause builder ──────────────────────────────────────────────── #
@@ -436,14 +434,6 @@ class NyanSQLiteAIO:
         pk     = get_primary_key(model)
         hints  = model_hints(model)
 
-        fts_create, fts_triggers = model_to_fts5(model)
-        fts_table:  str | None = None
-        fts_fields: list[str]  = []
-        if fts_create:
-            from ._types import is_searchable
-            fts_table  = f"{table}_fts"
-            fts_fields = [f for f, ann in hints.items() if is_searchable(ann)]
-
         async with self._write_context():
             registry = self._current_registry()
             # Check for table name collisions with different models
@@ -453,45 +443,33 @@ class NyanSQLiteAIO:
                         f"Table name collision detected: "
                         f"{existing_model.__name__} → '{table}' but also "
                         f"{model.__name__} → '{table}'. "
-                        f"This can happen with CamelCase variants (e.g., 'UserAuth' and 'User_Auth'). "
-                        f"Use explicit __tablename__ override or rename one of the models."
+                        f"Use distinct names that map to different snake_case table names."
                     )
 
-            def _register_all() -> None:
-                if on_mismatch == "migrate":
-                    run_migration(
-                        self._conn, model, allow_destructive=allow_destructive,
-                        dry_run=False, backup=backup, fill=fill,
-                    )
-                with self._conn.transaction():
-                    self._conn.execute(model_to_ddl(model))
-                    check_table_schema(model, self._conn.execute(f'PRAGMA table_info("{table}")'))
-                    fts_name = f"{table}_fts"
-                    fts_rows = self._conn.execute(
-                        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (fts_name,)
-                    )
-                    check_fts_schema(
-                        model,
-                        fts_rows[0]["sql"] if fts_rows else None,
-                        self._conn.execute(f'PRAGMA table_info("{fts_name}")') if fts_rows else [],
-                    )
-                    for idx_sql in model_to_indexes(model):
-                        self._conn.execute(idx_sql)
-                    if fts_create:
-                        self._conn.execute(fts_create)
-                        for trig in fts_triggers:
-                            self._conn.execute(trig)
-                        if not fts_rows:
-                            self._conn.execute(f'INSERT INTO "{fts_name}"("{fts_name}") VALUES (?)', ("rebuild",))
-
-            await self._run_db_call(_register_all)
-
-            registry[model] = _Meta(
+            fts = model_to_fts5(model)
+            metadata = _Meta(
                 connection=self._conn, table=table, pk=pk, hints=hints, model=model,
                 strict_deserialization=self._strict_deserialization,
-                fts_table=fts_table, fts_fields=fts_fields,
+                fts_table=f"{table}_fts" if fts[0] else None,
+                fts_fields=[name for name, hint in hints.items() if is_searchable(hint)],
             )
+            committed = False
 
+            def register_all() -> None:
+                nonlocal committed
+                register_model(
+                    self._conn, model, fts, migrate=on_mismatch == "migrate",
+                    allow_destructive=allow_destructive, backup=backup, fill=fill,
+                )
+                committed = True
+
+            try:
+                await self._run_db_call(register_all)
+            finally:
+                # _run_db_call drains a submitted worker before propagating
+                # cancellation. A surrounding atomic() owns its own registry.
+                if committed:
+                    registry[model] = metadata
 
     async def plan_migration(
         self, model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None
@@ -668,11 +646,8 @@ class NyanSQLiteAIO:
         meta.check_fields(list(fields), model.__name__)
         fields, needs_rows = prepare_update(model, fields, meta.needs_row_validation)
 
-        set_parts: list[str] = []
-        set_vals:  list[Any] = []
-        for fname, value in fields.items():
-            set_parts.append(f'"{fname}" = ?')
-            set_vals.append(serialize_value(value, meta.hints[fname]))
+        set_parts = [f'"{name}" = ?' for name in fields]
+        set_vals = () if needs_rows else tuple(serialize_value(value, meta.hints[name]) for name, value in fields.items())
 
         where_clause, where_vals = _build_where((), where, model_meta=meta)
         sql = f'UPDATE "{meta.table}" SET {", ".join(set_parts)} {where_clause}'  # nosec B608
@@ -680,16 +655,14 @@ class NyanSQLiteAIO:
         async with self._write_context():
             def _update_validated() -> int:
                 with meta.sql.transaction():
+                    values = set_vals
                     if needs_rows:
                         rows = self._conn.execute(f'SELECT {meta.select_columns} FROM "{meta.table}" {where_clause}', tuple(where_vals))
-                        for row in rows:
-                            candidate = {
-                                name: meta.decoders[name](value)
-                                for name, value in row.items() if name in meta.hints
-                            }
-                            candidate.update(fields)
-                            model.model_validate(candidate)
-                    return self._execute_and_return_changes(sql, tuple(set_vals + where_vals))
+                        normalized = validated_values(model, fields, rows, meta.hints, meta.decoders)
+                        if normalized is None:
+                            return 0
+                        values = normalized
+                    return self._execute_and_return_changes(sql, values + tuple(where_vals))
 
             return await self._run_db_call(_update_validated)
 
@@ -747,7 +720,7 @@ class NyanSQLiteAIO:
     async def stream_query(
         self,
         model: type[M],
-        *filters: str,
+        *filters: str | Mapping[str, Any],
         page_size: int = 128,
         desc: bool = False,
         limit: Optional[int] = None,
@@ -758,13 +731,14 @@ class NyanSQLiteAIO:
         ``async with db.stream_query(User, active=True) as rows:`` 内の同一タスクで
         ``async for`` を使ってください。``query`` と同じフィルタを使えます。page_size は 1〜1024 です。
         ``desc=True`` なら降順です。``limit`` は全ページを通じた最大件数です。
+        制御引数と同名の列は位置引数の辞書で絞れます。例 ``stream_query(User, {"page_size": 1})``
         反復開始からブロック終了まで読み取りトランザクションを維持します。
         その間は同じ接続から書き込まないでください。
         """
         async with self.atomic():
             meta = self._meta(model)
             read = page_reader(
-                self._conn, meta, _build_where(filters, kwargs, model_meta=meta), page_size,
+                self._conn, meta, _build_where(*stream_filters(filters, kwargs), model_meta=meta), page_size,
                 lambda cols, rows: self._from_rows(model, meta, cols, rows),
                 desc=desc, limit=limit,
             )
@@ -776,7 +750,7 @@ class NyanSQLiteAIO:
         self,
         model: type[BaseModel],
         fields: list[str],
-        *filters: str,
+        *filters: str | Mapping[str, Any],
         page_size: int = 128,
         desc: bool = False,
         limit: Optional[int] = None,
@@ -787,12 +761,13 @@ class NyanSQLiteAIO:
         ``async with db.stream_select(User, ["name"], active=True) as rows:`` の内側で
         ``async for`` を使ってください。列は select と同じ規則で変換し、モデル全体の検証は行いません。
         fields には重複のない 1 列以上を指定します。主キーは指定した場合だけ辞書に含めます。
+        位置引数の辞書で制御引数と同名の列を指定できます。
         ページ幅、降順、総件数の上限、読み取り時点は stream_query と同じです。
         """
         async with self.atomic():
             meta = self._meta(model)
             read = projected_reader(
-                self._conn, meta, model.__name__, fields, _build_where(filters, kwargs, model_meta=meta),
+                self._conn, meta, model.__name__, fields, _build_where(*stream_filters(filters, kwargs), model_meta=meta),
                 page_size=page_size, desc=desc, limit=limit,
             )
             async with stream_rows_aio(read, self._run_db_call) as rows:
@@ -849,6 +824,111 @@ class NyanSQLiteAIO:
             return []
         return await asyncio.to_thread(self._from_rows, model, meta, cols, rows)
 
+    async def select_as(
+        self,
+        model: type[BaseModel],
+        result_model: type[R],
+        *,
+        fields: Optional[list[str]] = None,
+        where: Optional[Mapping[str, Any]] = None,
+        order_by: Optional[str] = None,
+        desc: bool = False,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> list[R]:
+        """必要な列だけを復号し、未登録の返却モデルでも一括検証します。
+
+        Validate projected rows as result_model. Infer columns from field names
+        or string validation aliases, or supply explicit source fields.
+        """
+        meta = self._meta(model)
+        read, decode = _reads.select_as(
+            self._conn, meta, result_model, fields, _build_where((), _reads.filters(where), meta),
+            order_by, desc, _limit_sql(limit, offset),
+        )
+        columns, rows = await self._run_db_call(read)
+        return await asyncio.to_thread(decode, columns, rows)
+
+    async def aggregate(
+        self,
+        model: type[BaseModel],
+        field: str,
+        *,
+        functions: Union[tuple[str, ...], list[str]] = ("count", "sum", "min", "max"),  # noqa: UP007 - typing.get_type_hints on Python 3.9
+        where: Optional[Mapping[str, Any]] = None,
+    ) -> dict[str, Optional[Union[int, float]]]:  # noqa: UP007
+        """数値列の NULL を除き、指定された集計を一度に計算します。
+
+        Aggregate an int or float column in one query. With no non-NULL values
+        count is zero and sum, min and max are None.
+        """
+        meta = self._meta(model)
+        read = _reads.aggregate(
+            self._conn, meta, field, functions, _build_where((), _reads.filters(where), meta),
+        )
+        return await self._run_db_call(read)
+
+    async def get_many(
+        self,
+        model: type[M],
+        keys: Union[list[Any], tuple[Any, ...]],  # noqa: UP007
+        *,
+        require_all: bool = False,
+        chunk_size: int = 900,
+    ) -> list[Optional[M]]:
+        """主キーを入力順に一括取得し、重複キーは同じモデルを返します。
+
+        Read int, str or bytes keys in one snapshot. Missing keys yield None
+        or raise KeyError for the first missing key when require_all is true.
+        """
+        meta = self._meta(model)
+        read, decode = _reads.get_many(
+            self._conn, meta, keys, require_all, chunk_size,
+            lambda columns, rows: self._from_rows(model, meta, columns, rows),
+        )
+        columns, rows = await self._run_db_call(read)
+        return await asyncio.to_thread(decode, columns, rows)
+
+    @overload
+    async def page_after(
+        self, model: type[M], *, order_by: Union[tuple[str, ...], list[str]], after: Optional[tuple[Any, ...]] = None,  # noqa: UP007
+        desc: bool = False, limit: int = 50, where: Optional[Mapping[str, Any]] = None, fields: None = None,
+    ) -> tuple[list[M], Optional[tuple[Any, ...]]]:
+        """Without fields the page contains validated model instances."""
+
+    @overload
+    async def page_after(
+        self, model: type[BaseModel], *, order_by: Union[tuple[str, ...], list[str]], after: Optional[tuple[Any, ...]] = None,  # noqa: UP007
+        desc: bool = False, limit: int = 50, where: Optional[Mapping[str, Any]] = None, fields: list[str],
+    ) -> tuple[list[dict[str, Any]], Optional[tuple[Any, ...]]]:
+        """With fields the page contains projected dictionaries."""
+
+    async def page_after(
+        self,
+        model: type[M],
+        *,
+        order_by: Union[tuple[str, ...], list[str]],  # noqa: UP007
+        after: Optional[tuple[Any, ...]] = None,
+        desc: bool = False,
+        limit: int = 50,
+        where: Optional[Mapping[str, Any]] = None,
+        fields: Optional[list[str]] = None,
+    ) -> tuple[Union[list[M], list[dict[str, Any]]], Optional[tuple[Any, ...]]]:  # noqa: UP007
+        """複合順で最大 limit 件と次の境界を返します。末尾は整数主キーです。
+
+        Order by non-null int or str columns ending in the integer primary key.
+        Pass the returned tuple as after for the same query. None ends the scan.
+        Supply fields for projected dictionaries. Each call reads its own page.
+        """
+        meta = self._meta(model)
+        read, decode = _reads.page_after(
+            self._conn, meta, order_by, after, desc, limit,
+            _build_where((), _reads.filters(where), meta), fields,
+            lambda columns, rows: self._from_rows(model, meta, columns, rows),
+        )
+        columns, rows = await self._run_db_call(read)
+        return await asyncio.to_thread(decode, columns, rows)
+
     # ── SELECT (partial read) ─────────────────────────────────────────── #
 
     async def select(
@@ -888,6 +968,10 @@ class NyanSQLiteAIO:
                                  List of dicts containing specified fields.
         """
         meta = self._meta(model)
+        # Keep SQL and decoding in agreement if the caller mutates its list.
+        fields = list(fields)
+        if not fields:
+            raise QueryValidationError("fields must not be empty")
         meta.check_fields(fields, model.__name__)
         if order_by:
             meta.check_fields([order_by], model.__name__)

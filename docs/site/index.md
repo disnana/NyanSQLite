@@ -13,7 +13,7 @@ hero:
       text: 今すぐ始める
       link: /guide
     - theme: alt
-      text: 1.3.0rc1 の変更点
+      text: 1.3.0rc2 の変更点
       link: /changelog
     - theme: alt
       text: GitHub
@@ -23,6 +23,9 @@ features:
   - title: "モデルを登録"
     details: "型ヒントを使ってテーブルを作り、登録時に既存のスキーマと照合します。"
     link: /guide
+  - title: "一覧・集計とページ送り"
+    details: "一覧用モデルを検証し、合計を SQL で計算して、同じ時刻の行も順に表示します。"
+    link: /read_options
   - title: "大量の行を読む"
     details: "整数主キーの順に、検証済みのモデルや指定列の辞書を 1 件ずつ読み取れます。"
     link: /streaming

@@ -1,6 +1,6 @@
 # 大量の行を一つのスナップショットから読む
 
-**1.3.0rc1（リリース候補、2026-12-13）** では、`stream_query()` で検証済みモデル、`stream_select()` で指定列の辞書を1件ずつ受け取れます。いずれも全件のリストを保持せずに、整数主キーの順に読みます。試す場合は専用の仮想環境で `python -m pip install "nyansqlite==1.3.0rc1"` を実行してください。
+**1.3.0rc2（リリース候補、2026-12-13）** では、`stream_query()` で検証済みモデル、`stream_select()` で指定列の辞書を1件ずつ受け取れます。いずれも全件のリストを保持せずに、整数主キーの順に読みます。試す場合は専用の仮想環境で、公開前は RC2 ソース直下から `python -m pip install .`、PyPI 公開後は `python -m pip install "nyansqlite==1.3.0rc2"` を実行してください。
 
 | 目的 | 使うメソッド | 判断の目安 |
 | --- | --- | --- |
@@ -86,6 +86,38 @@ asyncio.run(main())
 - `stream_query()` は各ページを復号し、`query()` と同じモデル検証を行います。検証に失敗すると反復中に例外が伝わり、失敗したページの行は渡されません。先に書き出したファイルなどはロールバックされないので、完全な出力が必要なら一時ファイルへ書き、成功後に置き換えてください。
 - `stream_select()` は `select()` と同じ列ごとの変換を行い、モデル全体の検証を省きます。`fields` は重複のない空でない `list[str]` です。形式が不正な場合は `QueryValidationError`、未知の列名は `FieldNotFoundError` になります。ページの境界に使う主キーは内部で取得し、`fields` に含めた場合だけ辞書に返します。
 - `limit=0` を除き、最初の反復でテーブルに単一の `INTEGER PRIMARY KEY` があることを再確認します。登録後の変更でキーが一致しない場合や、読み出したキーが整数でない場合は `SchemaMismatchError` になります。既存テーブルの列定義が `INTEGER PRIMARY KEY DESC` の場合、SQLite は NULL を許すことがあります。条件と `limit` の範囲に NULL キーがあれば、降順のページ境界でも例外になります。
+
+## 予約名と SQL 変数の上限
+
+`stream_query()` の `page_size`、`limit`、`desc` は操作の設定です。`query(Setting, page_size=1)` は列で絞り込みますが、`stream_query(Setting, page_size=1)` は各ページを1行にするだけです。**RC2 では列の条件を位置引数の辞書で渡せます**。`stream_select()` では指定列リストの後に置きます。
+
+```python
+from nyansqlite import NyanSQLite
+from pydantic import BaseModel
+
+
+class Setting(BaseModel):
+    id: int
+    page_size: int
+    limit: int
+    desc: bool
+
+
+with NyanSQLite() as db:
+    db.register(Setting)
+    db.insert_many([
+        Setting(id=1, page_size=1, limit=2, desc=True),
+        Setting(id=2, page_size=2, limit=2, desc=False),
+    ])
+    with db.stream_query(Setting, {"page_size": 1, "limit": 2}, page_size=16) as rows:
+        assert [row.id for row in rows] == [1]
+    with db.stream_select(Setting, ["id"], {"desc": True}, desc=False) as rows:
+        assert list(rows) == [{"id": 1}]
+```
+
+文字列をキーとする辞書に `__gte` などの演算子も書けます。文字列比較式やキーワード条件と併用できます。辞書同士や辞書とキーワードで同じ条件キーを重ねると `QueryValidationError` になります。
+
+最初の反復時に、条件値の変数に加えてページ幅に1個、次ページに進む可能性があれば境界キーにもう1個を確保できるかを確認します。上限を超えると行を渡す前に `QueryValidationError` になります。`limit=0` は読み取りを省きます。大量の主キーだけが条件なら [`get_many()`](read_options.md) による分割取得も候補です。こちらは結果をリストに保持します。
 
 ## いつ読み取りが終わるか
 

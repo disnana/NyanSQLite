@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Iterator
 from datetime import date, datetime
 from functools import lru_cache
 from typing import Any, Callable, Union, get_args, get_origin
@@ -32,19 +33,36 @@ def _json_loads(value: str) -> Any:
 
 # ── annotation inspection ──────────────────────────────────────────────── #
 
+def _markers(annotation: Any) -> Iterator[Any]:
+    """Inspect metadata on either side of Optional without entering containers."""
+    while True:
+        origin = get_origin(annotation)
+        args = get_args(annotation)
+        if origin is Annotated:
+            yield from args[1:]
+            annotation = args[0]
+        elif origin is Union or _is_union_type(annotation):
+            members = [arg for arg in args if arg is not type(None)]
+            if len(members) != 1:
+                return
+            annotation = members[0]
+        else:
+            return
+
+
 def is_indexed(annotation: Any) -> tuple[bool, bool]:
     """Return ``(is_indexed, is_unique)``."""
-    if get_origin(annotation) is Annotated:
-        for meta in get_args(annotation)[1:]:
-            if isinstance(meta, _NyanIndexedMarker):
-                return True, meta.unique
-    return False, False
+    indexed = False
+    for marker in _markers(annotation):
+        if isinstance(marker, _NyanIndexedMarker):
+            if marker.unique:
+                return True, True
+            indexed = True
+    return indexed, False
 
 
 def is_searchable(annotation: Any) -> bool:
-    if get_origin(annotation) is Annotated:
-        return any(isinstance(m, _NyanSearchableMarker) for m in get_args(annotation)[1:])
-    return False
+    return any(isinstance(marker, _NyanSearchableMarker) for marker in _markers(annotation))
 
 
 def unwrap_annotated(annotation: Any, _depth: int = 0, _max_depth: int = 10) -> Any:
@@ -102,7 +120,10 @@ def resolve_type(annotation: Any, _depth: int = 0, _max_depth: int = 10) -> tupl
         args = get_args(inner)
         non_none = [a for a in args if a is not type(None)]
         is_opt = type(None) in args
-        return (non_none[0] if len(non_none) == 1 else inner), is_opt
+        if len(non_none) == 1:
+            base, nested_optional = resolve_type(non_none[0], _depth + 1, _max_depth)
+            return base, is_opt or nested_optional
+        return inner, is_opt
 
     return inner, False
 

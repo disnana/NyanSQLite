@@ -4,6 +4,33 @@ outline: [2, 3]
 
 # 更新履歴
 
+## [1.3.0rc2] - 2026-12-13
+
+**リリース候補**。別の仮想環境で、公開前は RC2 のソース直下から `python -m pip install .`、PyPI 公開後は `python -m pip install "nyansqlite==1.3.0rc2"` を実行します。新しい環境での `python -m pip install nyansqlite` は安定版（現在 1.2.1）を選びます。
+
+### 同期版・非同期版の新機能
+
+| 用途 | メソッド | オプションと結果 |
+| --- | --- | --- |
+| 一覧用の型を検証 | `select_as(Model, Result)` | 列を推定するか `fields` で指定。別名と既定値を含めて返却モデルを検証。 |
+| 数値列を集計 | `aggregate(Model, field)` | `functions=("count", "sum", "min", "max")`。NULL を除外し、空集合では count が 0、ほかは `None`。 |
+| 複数の主キーで取得 | `get_many(Model, keys)` | 入力順、重複、欠損位置を保持。`chunk_size=900`、`require_all=False` が既定。 |
+| 一覧の次のページを取得 | `page_after(Model, order_by=("at_us", "id"))` | 次の位置を `after` に渡す。既定は `limit=50`。`fields` 指定時は辞書で返す。 |
+
+`select_as`、`aggregate`、`page_after` の絞り込みには `where` を使います。ページの間に別の更新が見える場合があります。[検証範囲と読み取り時点の選び方](./read_options)
+
+### 修正と互換性
+
+- FTS5 用の名前と重なった無関係な表を保護し、名前だけで再構築しないようにしました。既存の索引について一意性、対象表、列順などの定義を照合します。外部キーで関連する表、生成列・独自トリガー・モデル外の索引・SQL の UNIQUE 制約を持つ表の再構築は手動移行が必要です。停止理由がある計画は `allow_destructive=True` でも手動で確認してください。
+- `fill` を使う表の再構築で、符号付き整数の最小主キーや、独自の `rowid` 列が NULL の行を取りこぼす問題を修正しました。変更済みの列には `fill` を再適用しません。`register(on_mismatch="migrate")` では移行と索引作成を同一トランザクションにまとめます。
+- `Optional` 内の `Annotated` の情報を解釈します。更新時は真偽値などの検証後の値を保存します。行によって異なる書き込み値を要する一括更新は `QueryValidationError` になります。
+- ストリームでオプション名と同名の列に条件を付けるため、位置引数に辞書を渡せます。継続位置を含む SQL 変数の上限を最初のページを返す前に確認します。`select()` の空の列リストは `QueryValidationError` になります。非同期版は待機前に列リストをコピーします。
+- 非同期登録のキャンセル時に、完了した DB 操作と登録状態を揃えます。テストの更新・削除を検証式から分離し、ストリームの内部インターフェースを明示しました。
+
+**1.2.1 や RC1 からの更新**　コピーで主キー、値、型、索引を照合してください。特に、入れ子の型注釈で旧版が TEXT と認識した列を確認します。旧版で移行した DB は、行の欠損や既存列の上書きがないかバックアップと比較してください。更新のみでは欠損したデータは復元されません。[移行前の点検](./error_handling) · [検証の規則](./validation) · [ストリームの上限](./streaming)
+
+---
+
 ## [1.3.0rc1] - 2026-12-13
 
 [リリース候補](https://pypi.org/project/nyansqlite/1.3.0rc1/) は専用の仮想環境で `python -m pip install "nyansqlite==1.3.0rc1"` と指定します。安定版は新しい環境で `python -m pip install nyansqlite` を実行してください。

@@ -40,9 +40,15 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+## 非同期での読み取りと取り消し
+
+RC2 の [`select_as()`、`aggregate()`、`get_many()`、`page_after()`](read_options.md) はすべて `await` で結果を受け取ります。`atomic()` 内では同じタスクから直接 `await` します。同じ接続を使う子タスクを `gather()` で待つと、接続が解放されるまで互いに待つことがあります。
+
+`select()` はコルーチンの実行開始後、最初の待機前に列リストをコピーします。コルーチンを作っただけではコピーされません。`register()` を取り消しても、ワーカーで処理が完了していることがあります。RC2 はその結果を登録状態に反映します。再試行の前に外側のトランザクションの結果、`db.registered_models()` と実テーブルを確認してください。
+
 ## 大きな結果を読み取る
 
-1.3.0rc1（リリース候補）の `stream_query()` と `stream_select()` は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
+1.3.0rc2（リリース候補）の `stream_query()` と `stream_select()` は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
 
 ```python
 async with db.stream_query(Article, page_size=128) as rows:

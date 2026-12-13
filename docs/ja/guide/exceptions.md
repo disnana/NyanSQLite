@@ -17,7 +17,14 @@ NyanSQLite が公開する例外は次のとおりです。
 
 モデルの入力・更新値の検証には Pydantic の `ValidationError` が使われます。SQLite 自体のエラーは APSW または `sqlite3` の例外として届き、`NyanSQLiteError` には包まれません。
 
-1.3.0rc1（リリース候補）では、以下のように例外の基底クラスをパッケージから直接読み込めます。1.2.1 でも動くコードには `from nyansqlite.exceptions import NyanSQLiteError` を使います。
+## RC2 で呼び出し元が区別する例外
+
+- [読み取り API](read_options.md) の `get_many(require_all=True)` で欠損したキーは `KeyError`、`select_as()` の結果が不正なら `pydantic.ValidationError` です。
+- `aggregate()` で対象列に想定外の保存型があると `SchemaMismatchError` になります。整数の合計が扱える範囲を超えれば SQLite の例外です。
+- 空列の `select()`、ストリームの条件キーの重複、行によって異なる値が必要な一括更新は `QueryValidationError` になります。従来の `query()` で既知の列に未知の演算子を付けた場合などは `ValueError` です。
+- `UserAuth` と `User_auth` のように異なるクラスが同じ表名に変換される場合は、変換後の名前が違うようにクラス名を選んでください。`__tablename__` の指定では変更できません。
+
+1.3.0rc2（リリース候補）では、以下のように例外の基底クラスをパッケージから直接読み込めます。1.2.1 でも動くコードには `from nyansqlite.exceptions import NyanSQLiteError` を使います。
 
 ```python
 from pydantic import ValidationError

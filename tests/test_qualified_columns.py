@@ -55,7 +55,8 @@ async def test_external_rename_rejects_stale_references(db, sql_error, dqs):
     if db.backend == "apsw":
         import apsw
 
-        assert conn.config(apsw.SQLITE_DBCONFIG_DQS_DML, int(dqs)) == dqs
+        configured = conn.config(apsw.SQLITE_DBCONFIG_DQS_DML, int(dqs))
+        assert configured == dqs
     elif hasattr(sqlite3, "SQLITE_DBCONFIG_DQS_DML"):
         conn.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, dqs)
     elif not dqs:
@@ -85,7 +86,8 @@ async def test_external_rename_rejects_stale_references(db, sql_error, dqs):
             await stack.enter_async_context(db.atomic())
         else:
             stack.enter_context(db.atomic())
-        assert await resolve(db.select(Group, fields, id=1)) == expected
+        first = await resolve(db.select(Group, fields, id=1))
+        assert first == expected
         with NyanSQLite(db._conn.path) as writer:
             writer.execute_raw('ALTER TABLE "group" RENAME COLUMN subject TO renamed')
         assert await resolve(db.select(Group, fields, id=1)) == expected
@@ -241,7 +243,11 @@ async def test_ordinary_columns_need_no_per_statement_schema_query(db, monkeypat
     monkeypatch.setattr(db._conn, "execute", reject_schema_query)
     row = Group(id=1, order=2)
     await resolve(db.insert(row))
-    assert await resolve(db.query(Group)) == [row]
-    assert await resolve(db.select(Group, ["id"])) == [{"id": 1}]
-    assert await resolve(db.update(Group, where={"id": 1}, active=True)) == 1
-    assert await resolve(db.delete(Group, id=1)) == 1
+    rows = await resolve(db.query(Group))
+    assert rows == [row]
+    selected = await resolve(db.select(Group, ["id"]))
+    assert selected == [{"id": 1}]
+    updated = await resolve(db.update(Group, where={"id": 1}, active=True))
+    assert updated == 1
+    deleted = await resolve(db.delete(Group, id=1))
+    assert deleted == 1

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import lru_cache
 from typing import Any
 
 from pydantic import BaseModel, TypeAdapter
+
+from ._types import serialize_value
+from .exceptions import QueryValidationError
 
 
 def needs_row_validation(model: type[BaseModel]) -> bool:
@@ -36,3 +40,25 @@ def prepare_update(
     if needs_rows or any(name not in model.model_fields for name in fields):
         return fields, True
     return {name: _adapter(model, name).validate_python(value) for name, value in fields.items()}, False
+
+def validated_values(
+    model: type[BaseModel],
+    fields: dict[str, Any],
+    rows: list[dict[str, Any]],
+    hints: dict[str, Any],
+    decoders: dict[str, Callable[[Any], Any]],
+) -> tuple[Any, ...] | None:
+    """Return the single SET tuple that actually passed validation, or None for no matches."""
+    values = None
+    selected = set(fields)
+    for row in rows:
+        candidate = {name: decoders[name](value) for name, value in row.items()}
+        candidate.update(fields)
+        normalized = model.model_validate(candidate).model_dump(include=selected, by_alias=False)
+        if not isinstance(normalized, dict) or not selected.issubset(normalized):
+            raise QueryValidationError("Validated values for all updated fields must be serializable")
+        encoded = tuple(serialize_value(normalized[name], hints[name]) for name in fields)
+        if values is not None and any(type(a) is not type(b) or a != b for a, b in zip(values, encoded)):
+            raise QueryValidationError("Validation produced different values across rows. Update these rows individually.")
+        values = encoded
+    return values
