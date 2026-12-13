@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- Documented [writer contention and retry boundaries](docs/en/guide/transactions.md), [async admission limits](docs/en/guide/async.md) and [index selection for per-tenant exports](docs/en/guide/streaming.md). Library defaults are unchanged.
+
 ## [1.3.0rc2] - 2026-12-13
 
 **Release candidate.** Use a separate virtual environment. Run `python -m pip install .` from the RC2 source directory or, once published, `python -m pip install "nyansqlite==1.3.0rc2"`. A fresh `python -m pip install nyansqlite` selects the stable version, currently 1.2.1.
@@ -227,6 +231,10 @@ Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[a
 ---
 
 # 更新履歴
+
+## 未リリース
+
+- [複数プロセスの書き込み](docs/ja/guide/transactions.md)で待機時間と再試行条件を説明し、[非同期の受付制限](docs/ja/guide/async.md)と[店舗別の索引選択](docs/ja/guide/streaming.md)に実装例を追加しました。ライブラリの既定設定は維持しています。
 
 ## [1.3.0rc2] - 2026-12-13
 

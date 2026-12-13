@@ -55,6 +55,31 @@ RC2 の [`select_as()`、`aggregate()`、`get_many()`、`page_after()`](./read_o
 
 `select()` はコルーチンの実行開始後、最初の待機前に列リストをコピーします。コルーチンを作っただけではコピーされません。`register()` を取り消しても、ワーカーで処理が完了していることがあります。RC2 はその結果を登録状態に反映します。再試行の前に外側のトランザクションの結果、`db.registered_models()` と実テーブルを確認してください。
 
+## 読み書きが混在する API の同時実行数
+
+一つの接続を多数のタスクで共有する場合は、読み書きの両方が通る受付枠を試してください。次は同じイベントループ内のサービスで共有する例です。`limit=1` は測定の出発点です。CPU に余裕がある場合でも、接続を待つ処理が増えると読み取りの応答時間が長くなることがあります。
+
+```python
+import asyncio
+
+
+class OrderAccess:
+    def __init__(self, db, model, limit=1):
+        self.db = db
+        self.model = model
+        self.slots = asyncio.Semaphore(limit)
+
+    async def details(self, keys):
+        async with self.slots:
+            return await self.db.get_many(self.model, keys)
+
+    async def add(self, order):
+        async with self.slots:
+            return await self.db.insert(order)
+```
+
+枠を減らすと読み取りの遅いケースが減る一方、書き込みが長く待つ場合があります。受付待ち込みの p95・p99 を読み書き別に確認します。セマフォは待機タスク数を制限しません。アプリの入口で有限長の待機列と満杯時の扱いも決めてください。`atomic()` で複数操作をまとめる場合は、取引全体で枠を一度だけ取得します。取消後に同じ書き込みを再送する前に、保存された結果を確認してください。
+
 ## 大きな結果を読み取る
 
 1.3.0rc2（リリース候補）の `stream_query()` と `stream_select()` は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。

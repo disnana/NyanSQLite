@@ -103,6 +103,34 @@ In 1.3.0rc2 (release candidate), [`stream_query()` and `stream_select()`](./stre
 
 Group changes that must commit together in `atomic()` to avoid per-row commits. A larger transaction can make other writers wait. WAL still allows only one writer at a time. Before splitting a transaction, decide whether earlier batches can remain committed and how retries will avoid duplicate changes.
 
+## Writing to one file from multiple processes
+
+Open a separate connection in each worker after the process starts. Complete migrations before starting workers. If writes frequently contend, consider routing them through a single writer.
+
+### Choose a wait time per connection
+
+In RC2, fresh connections typically start with a 0 ms busy timeout for APSW and 5,000 ms for the standard sqlite3 driver. Check the actual setting after opening each connection and adjust it before registering models. This example sets a 250 ms timeout for brief lock contention.
+
+```python
+from nyansqlite import NyanSQLite
+
+with NyanSQLite("jobs.db") as db:
+    before = db.execute_raw("PRAGMA busy_timeout")[0]["timeout"]
+    db.execute_raw("PRAGMA busy_timeout = 250")
+    after = db.execute_raw("PRAGMA busy_timeout")[0]["timeout"]
+    print(db.backend, before, after)
+```
+
+With the async client, await each `db.execute_raw(...)` call before accessing its result. Setting [busy_timeout](https://www.sqlite.org/pragma.html#pragma_busy_timeout) replaces any existing busy handler on that connection. It takes effect after the connection has opened. Longer waits can increase response latency. Set a separate deadline for the entire operation.
+
+### Handling a conflict after a read
+
+In WAL mode, another connection may commit after your first read in `atomic()`. Your subsequent write can then raise [SQLITE_BUSY_SNAPSHOT](https://www.sqlite.org/rescode.html#busy_snapshot) (517). Waiting cannot refresh that snapshot.
+
+1. Let the exception escape the outermost `atomic()` so the transaction rolls back. Check APSW’s `BusyError.extendedresult` or, on Python 3.11 and later, `sqlite3.OperationalError.sqlite_errorcode`.
+2. If the operation is safe to repeat, bound the retry count and total time. Start a new transaction and repeat the read and calculation. For example, read current stock, recheck availability and recalculate the remaining quantity.
+3. Send notifications or call external APIs after commit. Use idempotency keys where needed. If the commit outcome is unknown, check the stored state before retrying.
+
 ## Related References
 
 - [NyanSQLite API Reference](./api)
