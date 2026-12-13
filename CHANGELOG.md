@@ -1,26 +1,36 @@
 # CHANGELOG
 
-## [1.3.0.dev0] - Unreleased
+## [1.3.0rc1] - Unreleased
 
-### Added
+This release candidate adds streaming reads to both clients. Existing `query()` and `select()` calls still return lists. Upgrading from 1.2.1 with the same models requires no data conversion.
 
-- Added `stream_query()` and `stream_select()` to both clients. The former yields validated Pydantic models. The latter yields dictionaries of decoded fields and only includes the primary key when requested.
-- Read a registered model with one integer primary key from a single snapshot. Set `page_size` to 1–1,024 rows (default 128), `desc=True` for descending order and `limit` for a total cap. Existing `query()` and `select()` calls still return lists.
-- Exported the base exception as `from nyansqlite import NyanSQLiteError`. The existing `nyansqlite.exceptions` import remains available.
+### New features and options
+
+| Use case | API or option | Behavior |
+| --- | --- | --- |
+| Validate complete records | `stream_query(Model, ...)` | Validates a page of Pydantic models before yielding its first row. |
+| Export selected columns | `stream_select(Model, fields, ...)` | Yields decoded dictionaries. Pass a nonempty list of distinct field names. Include the key explicitly to return it. |
+| Set page size and order | `page_size=128`, `desc=False` | Fetch 1–1,024 rows per page in integer primary key order. Set `desc=True` for descending order. |
+| Cap the total output | `limit=None` | All matches by default. A nonnegative integer applies across pages. Zero skips the table read. |
+| Catch library errors | `from nyansqlite import NyanSQLiteError` | The `nyansqlite.exceptions` import still works. Pydantic and SQLite errors remain separate. |
+
+Both streams require a registered model with one integer primary key. Use `with` and `for`, or `async with` and `async for` in one task. The pages share one snapshot. Leave the block promptly, including after `break`. Long reads can delay WAL checkpoints. Use `query()` or `select()` for custom ordering or offsets.
 
 ### Fixes and upgrade notes
 
-- Qualified model columns in generated SQL. If a column is renamed or dropped after registration, SQLite’s double-quoted string compatibility (DQS) can no longer turn the missing column name into a literal and silently return incorrect values or matches. Column naming PRAGMAs preserve the requested dictionary keys in `select()`.
-- Explicit `rowid`, `oid` and `_rowid_` model columns are checked before access. If one disappears, `SchemaMismatchError` prevents reading the hidden SQLite row ID.
-- Disambiguated `search()` when an ordinary column shares a name with an FTS5 hidden column.
-- Finish reading before changing the schema. A reference to a missing ordinary column now surfaces a backend error. Call `register()` to check the entire table against the model. `execute_raw()` and the connection’s DQS settings are unchanged.
+- Fixed a descending page boundary in the preview streams. SQLite permits NULL in some existing columns declared `INTEGER PRIMARY KEY DESC`. Both streams raise `SchemaMismatchError` if a matching NULL key falls within the requested result, even after a full page.
+- Qualified model columns in generated SQL. After a column is renamed or dropped, SQLite’s double-quoted string compatibility (DQS) could return the column name as a literal or match the wrong rows, including on updates and deletes. Referencing a missing ordinary column now raises a backend error. The SQL passed to `execute_raw()` and the connection’s DQS settings are unchanged.
+- Check explicit `rowid`, `oid` and `_rowid_` columns in the same transaction as the operation. A missing alias raises `SchemaMismatchError` to prevent access to the hidden SQLite row ID. Finish active reads before schema changes and use `register()` to check the whole model.
+- Preserved the requested keys in `select()` dictionaries under different column naming PRAGMAs. Disambiguated `search()` when an ordinary column shares a name with an FTS5 hidden column.
+- Fixed the async read benchmarks on Python 3.9. The client now opens inside the event loop that runs the benchmark.
 
-### Security and optional dependencies
+### Optional dependencies
 
-- Removed `orjson` from the direct dependencies of `[speed]`, `[dev]` and `[all]` after OSV reported security advisories for `orjson` 3.13.0 (`PYSEC-2026-4403` through `PYSEC-2026-4406`). All three extras remain available. NyanSQLite does not use `orjson` internally.
-- If your application imports `orjson`, declare it directly in your project. Check the advisories for fixes and manage the version and updates in your application’s dependency files.
+Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[all]`. All three extras remain available. JSON storage and decoding are unchanged. If your application imports `orjson`, declare it directly and check its version against the advisories for 3.13.0.
 
-[Streaming guide](docs/en/guide/streaming.md) · [Handling schema changes](docs/en/guide/error_handling.md)
+[PYSEC-2026-4403](https://osv.dev/vulnerability/PYSEC-2026-4403) · [PYSEC-2026-4404](https://osv.dev/vulnerability/PYSEC-2026-4404) · [PYSEC-2026-4405](https://osv.dev/vulnerability/PYSEC-2026-4405) · [PYSEC-2026-4406](https://osv.dev/vulnerability/PYSEC-2026-4406)
+
+[Streaming examples](docs/en/guide/streaming.md) · [Handling schema changes](docs/en/guide/error_handling.md) · [Exceptions](docs/en/guide/exceptions.md)
 
 ---
 
@@ -189,27 +199,37 @@
 
 # 更新履歴
 
-## [1.3.0.dev0] - 未リリース
+## [1.3.0rc1] - 未リリース
 
-### 追加
+同期・非同期で大量の行を順に処理できるリリース候補です。既存の `query()` と `select()` は引き続きリストを返します。1.2.1 と同じモデルを使う場合、更新に伴うデータ変換は不要です。
 
-- 同期・非同期に `stream_query()` と `stream_select()` を追加しました。前者は Pydantic で検証したモデル、後者は指定列を復号した辞書を返します。辞書に主キーを含めるかは `fields` で選べます。
-- 単一の整数主キーを持つ登録済みモデルを、一つのスナップショット内で読み取れます。`page_size` は1〜1,024行（既定128）、`desc=True` で降順、`limit` で全体の件数を制限できます。既存の `query()`、`select()` は引き続きリストを返します。
-- 例外の基底クラスを `from nyansqlite import NyanSQLiteError` で読み込めるようにしました。従来の `nyansqlite.exceptions` からの読み込みも利用できます。
+### 新機能とオプション
+
+| 用途 | API・オプション | 動作 |
+| --- | --- | --- |
+| レコード全体の検証 | `stream_query(Model, ...)` | ページごとに全行を Pydantic で検証してからモデルを1件ずつ返します。 |
+| 指定列の出力 | `stream_select(Model, fields, ...)` | 指定列を復号した辞書を返します。列名は重複のない空でないリストで渡し、主キーが必要なら明示します。 |
+| ページ幅と順序の指定 | `page_size=128`、`desc=False` | 整数主キー順に1〜1,024行ずつ取得します。`desc=True` で降順になります。 |
+| 総件数の制限 | `limit=None` | 既定は全件です。0以上の整数で全ページの合計を制限し、0なら表の読み取りを省きます。 |
+| ライブラリ固有例外の捕捉 | `from nyansqlite import NyanSQLiteError` | 従来の `nyansqlite.exceptions` からの読み込みも利用できます。Pydantic と SQLite の例外は別に扱います。 |
+
+両ストリームとも単一の整数主キーを持つ登録済みモデルが対象です。同期版は `with` と `for`、非同期版は同じタスクで `async with` と `async for` を使います。全ページで同じスナップショットを保持するため、長時間の走査は WAL のチェックポイントを遅らせる場合があります。`break` 後も速やかにブロックを抜けてください。任意の並べ替えや `offset` には `query()` または `select()` を使います。
 
 ### 修正と移行時の注意
 
-- モデルから生成する SQL で列をテーブル名付きで参照します。登録後に別接続で列が削除・改名されても、SQLite の DQS が列名を文字列として扱い、誤った値や検索結果を返す問題を防ぎます。`select()` の辞書のキーは列名表示の PRAGMA に影響されません。
-- モデルに `rowid`、`oid`、`_rowid_` という実列がある場合はアクセス前に確認し、消えていれば暗黙の行 ID を読み込まずに `SchemaMismatchError` を送出します。
-- `search()` で通常列と FTS5 の隠し列が同名の場合にも検索対象を区別します。
-- 読み取りブロックを抜けてからスキーマを変更してください。存在しない通常列の参照はバックエンドの例外になります。モデルと実テーブル全体の照合には `register()` を使います。`execute_raw()` と接続の DQS 設定は変更しません。
+- 開発版の降順ストリームで、既存の `INTEGER PRIMARY KEY DESC` 列に格納された NULL をページ境界で読み飛ばす問題を修正しました。絞り込みと件数制限の対象に NULL キーがあれば、どちらのストリームも `SchemaMismatchError` になります。
+- モデルから生成する SQL で列をテーブル名付きで参照します。登録後に列を削除・改名すると SQLite の二重引用符付き文字列互換機能（DQS）が列名を文字列として扱い、誤った値を返したり更新・削除の対象を取り違えたりする問題を修正しました。欠落した通常列の参照はバックエンドの例外になります。`execute_raw()` の SQL と接続の DQS 設定は変えません。
+- `rowid`、`oid`、`_rowid_` という実列の存在を操作と同じトランザクションで確認します。消えていれば暗黙の行 ID との取り違えを防ぐため `SchemaMismatchError` になります。スキーマを変更する前に読み取りを終え、モデル全体を `register()` で再確認してください。
+- 列名表示の PRAGMA を変更しても `select()` の辞書のキーを指定どおりに保ちます。`search()` で通常列と FTS5 の隠し列が同名の場合にも検索対象を区別します。
+- Python 3.9 で非同期読み取りのベンチマークが失敗する問題を修正しました。計測に使うイベントループ内でクライアントを作成します。
 
-### セキュリティと追加依存
+### オプションの依存関係
 
-- OSV で `orjson` 3.13.0 に関するセキュリティ情報（`PYSEC-2026-4403` 〜 `PYSEC-2026-4406`）が報告されたため、NyanSQLite 本体が使用していない `orjson` を `[speed]`、`[dev]`、`[all]` の直接依存から外しました。3つの追加オプションは従来の名前で利用できます。
-- アプリケーションで `orjson` を直接使う場合は、アプリケーション側の依存関係に明示してください。各セキュリティ情報の修正状況を確認し、利用するバージョンと更新をアプリケーション側で管理してください。
+本体が使っていない `orjson` を `[speed]`、`[dev]`、`[all]` の直接依存から外しました。3つの追加オプションと JSON の保存・読み取り方法は従来どおりです。アプリケーションで `orjson` を使う場合は直接依存に追加し、利用する版を 3.13.0 に関するセキュリティ情報と照合してください。
 
-[ストリーミングの使い方](docs/ja/guide/streaming.md) · [スキーマ変更時の対処](docs/ja/guide/error_handling.md)
+[PYSEC-2026-4403](https://osv.dev/vulnerability/PYSEC-2026-4403) · [PYSEC-2026-4404](https://osv.dev/vulnerability/PYSEC-2026-4404) · [PYSEC-2026-4405](https://osv.dev/vulnerability/PYSEC-2026-4405) · [PYSEC-2026-4406](https://osv.dev/vulnerability/PYSEC-2026-4406)
+
+[ストリーミングの実行例](docs/ja/guide/streaming.md) · [スキーマ変更時の対処](docs/ja/guide/error_handling.md) · [例外一覧](docs/ja/guide/exceptions.md)
 
 ---
 

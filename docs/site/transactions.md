@@ -12,8 +12,8 @@ NyanSQLiteは、一括処理の際に以下のステップを実行します：
 
 1. 最外側で `BEGIN`、入れ子では `SAVEPOINT` を発行
 2. 対象行を処理
-3. すべて成功すれば `COMMIT`
-4. 途中でエラーが発生すれば `ROLLBACK`
+3. 成功時は最外側で `COMMIT`、入れ子では `RELEASE`
+4. 失敗時は最外側で `ROLLBACK`、入れ子では `ROLLBACK TO` の後に `RELEASE`
 
 ## 手動でのトランザクション管理 (`atomic`)
 
@@ -22,27 +22,44 @@ NyanSQLiteは、一括処理の際に以下のステップを実行します：
 ### 同期版 (NyanSQLite)
 
 ```python
+from pydantic import BaseModel
 from nyansqlite import NyanSQLite
 
-db = NyanSQLite("app.db")
 
-with db.atomic():
-    db.insert(item1)
-    db.insert(item2)
-    # 例外が発生すると、自動的にロールバックされます
+class Item(BaseModel):
+    id: int
+
+
+with NyanSQLite(":memory:") as db:
+    db.register(Item)
+    with db.atomic():
+        db.insert(Item(id=1))
+        db.insert(Item(id=2))
+    assert db.count(Item) == 2
 ```
 
 ### 非同期版 (NyanSQLiteAIO)
 
 ```python
+import asyncio
+from pydantic import BaseModel
 from nyansqlite import NyanSQLiteAIO
 
-db = NyanSQLiteAIO("app.db")
 
-async with db.atomic():
-    await db.insert(item1)
-    await db.insert(item2)
-    # 例外が発生すると、自動的にロールバックされます
+class Item(BaseModel):
+    id: int
+
+
+async def main():
+    async with NyanSQLiteAIO(":memory:") as db:
+        await db.register(Item)
+        async with db.atomic():
+            await db.insert(Item(id=1))
+            await db.insert(Item(id=2))
+        assert await db.count(Item) == 2
+
+
+asyncio.run(main())
 ```
 
 ### ネスト（入れ子）されたトランザクション
@@ -50,29 +67,38 @@ async with db.atomic():
 内側の `atomic()` や `insert_many()` は SAVEPOINT で保護されます。失敗した処理の範囲は取り消され、外側で例外を捕捉すれば残りの処理を続けられます。例外が最外側の `atomic()` まで伝わった場合は全体がロールバックされます。コミットは最外側のブロックが正常終了したときに行われます。
 
 ```python
-with db.atomic():
-    db.insert(item1)
-    with db.atomic(): # 内部のトランザクション
-        db.insert(item2)
-    # ここでコミットされます
+from pydantic import BaseModel
+from nyansqlite import NyanSQLite
+
+
+class Item(BaseModel):
+    id: int
+
+
+with NyanSQLite(":memory:") as db:
+    db.register(Item)
+    with db.atomic():
+        db.insert(Item(id=1))
+        try:
+            with db.atomic():
+                db.insert(Item(id=2))
+                raise ValueError("cancel this item")
+        except ValueError:
+            pass
+        db.insert(Item(id=3))
+    assert db.select(Item, ["id"], order_by="id") == [{"id": 1}, {"id": 3}]
 ```
 
 ## 走査中のトランザクション
 
-1.3.0.dev0（未リリース）の [`stream_query()` と `stream_select()`](./streaming) は、読み取りブロックの間 `atomic()` を保持します。ページごとのコミットはありません。`break` 後はすぐに読み取りブロックを抜け、同じ接続の次の処理へ進みます。外側の `atomic()` 内で呼ぶと、そのトランザクションが終了するまでスナップショットが残ります。長い読み取りでは WAL の増加に注意してください。
+1.3.0rc1（未リリース）の [`stream_query()` と `stream_select()`](./streaming) は、読み取りブロックの間 `atomic()` を保持します。ページごとのコミットはありません。`break` 後はすぐに読み取りブロックを抜け、同じ接続の次の処理へ進みます。外側の `atomic()` 内で呼ぶと、そのトランザクションが終了するまでスナップショットが残ります。長い読み取りでは WAL の増加に注意してください。
 
-## パフォーマンス最適化
+## トランザクションの大きさ
 
-トランザクションを使用すると、SQLiteの書き込みパフォーマンスが劇的に向上します。これは、ディスクへの同期（fsync）回数が減るためです。
-
-### ベストプラクティス
-
-1. **一括挿入には `insert_many` を使用する**: 自分でループを回して `insert` を呼び出すよりもはるかに高速です。
-2. **適切な範囲を `atomic()` で囲む**: 関連する複数の更新操作は一つの `atomic()` ブロックにまとめることで、データの整合性を保ち、パフォーマンスを向上させます。
-3. **WALモードの活用**: NyanSQLiteはデフォルトで WAL（Write-Ahead Logging）モードを有効にします。これにより、書き込み中でも読み込みをブロックせず、高い並行性を維持できます。
+一緒に確定したい操作を `atomic()` でまとめると、1件ごとのコミットを省けます。大きなトランザクションほど他の書き込みを待たせる可能性があります。WAL でも同時に書き込める接続は一つです。分割を検討するときは、途中まで確定した状態を許容できるか、再試行時に二重適用を防げるかを確認してください。
 
 ## 関連リファレンス
 
 - [NyanSQLite API リファレンス](./api)
-- [APSW トランザクション・ドキュメント](https://rogerbinns.github.io/apsw/connection.html#apsw.Connection.transaction)
+- [SQLite の SAVEPOINT](https://www.sqlite.org/lang_savepoint.html)
 

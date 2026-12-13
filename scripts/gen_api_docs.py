@@ -315,7 +315,20 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
     md += "## NyanSQLiteAIO\n\n"
     aio_sig = inspect.signature(nyansqlite.NyanSQLiteAIO)
     md += f"```python\nclass NyanSQLiteAIO{clean_signature(str(aio_sig))}\n```\n\n"
-    md += manual["NyanSQLiteAIO"] + "\n\n" + manual["backend"] + "\n\n---\n\n"
+    md += manual["NyanSQLiteAIO"] + "\n\n"
+    if lang == "ja":
+        md += (
+            "以下の署名は同期版です。非同期版では通常の読み書きと `close()` に `await` を付けます。"
+            "`stream_query()`、`stream_select()`、`atomic()` は `async with` で開きます。"
+            "`registered_models()` と `db.backend` はそのまま参照できます。\n\n"
+        )
+    else:
+        md += (
+            "The signatures below show the synchronous client. With the async client, await reads, writes and `close()`. "
+            "Use `async with` for `stream_query()`, `stream_select()` and `atomic()`. "
+            "Access `registered_models()` and `db.backend` directly.\n\n"
+        )
+    md += manual["backend"] + "\n\n---\n\n"
 
     members = inspect.getmembers(cls_obj, predicate=lambda x: inspect.isfunction(x) or inspect.ismethod(x))
 
@@ -359,7 +372,7 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
         md += f"## {group_title}\n\n"
 
         for name, method in methods_in_group:
-            if name in {"stream_query", "stream_select"}:
+            if name in {"stream_query", "stream_select", "atomic"}:
                 # The decorated generators expose implementation return types.
                 md += f"### `{name}`\n\n{manual[name]}\n\n---\n\n"
                 continue

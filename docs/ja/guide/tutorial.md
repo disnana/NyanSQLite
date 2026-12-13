@@ -11,8 +11,10 @@
 ## インストール
 
 ```bash
-pip install nyansqlite
+python -m pip install nyansqlite
 ```
+
+以下のコードを上から順に実行してください。データベースはメモリ内に作るため、繰り返し実行できます。最後のストリーミング例には未公開の 1.3.0rc1 が必要です。仮想環境でこの版のソースのルートから `python -m pip install -e .` を実行してください。
 
 ## レッスン1: 最初のデータベース
 
@@ -29,15 +31,16 @@ class User(BaseModel):
     id: int
     name: str
     email: str
+    age: int = 0
 
 # 2. データベースを初期化
-db = NyanSQLite("tutorial.db")
+db = NyanSQLite(":memory:")
 
 # 3. モデルを登録（テーブルが自動作成されます）
 db.register(User)
 
 # 4. データを挿入
-user = User(id=1, name="Alice", email="alice@example.com")
+user = User(id=1, name="Alice", email="alice@example.com", age=35)
 db.insert(user)
 
 # 5. データを取得
@@ -51,9 +54,9 @@ db.close()
 ### コンテキストマネージャの使用
 
 ```python
-with NyanSQLite("tutorial.db") as db:
+with NyanSQLite(":memory:") as db:
     db.register(User)
-    # 操作...
+    assert db.count(User) == 0
 # 自動的にクローズされます
 ```
 
@@ -71,11 +74,13 @@ class Article(BaseModel):
     body: Searchable[str]        # 全文検索対象
     category: str = "general"
 
-db = NyanSQLite("blog.db")
+db = NyanSQLite(":memory:")
 db.register(Article)
+db.register(User)
+db.insert(user)
 
 # データ挿入
-db.insert(Article(id=1, author="neko", title="SQLite入門", body="NyanSQLiteは便利です。"))
+db.insert(Article(id=1, author="neko", title="SQLite 入門", body="NyanSQLiteは便利です。"))
 
 # インデックスを利用した高速クエリ
 articles = db.query(Article, author="neko")
@@ -113,10 +118,18 @@ recent = db.query(User, order_by="id", desc=True, limit=5)
 大量のデータを扱う場合は `insert_many` を使用します。
 
 ```python
-users = [User(id=i, name=f"User{i}", email=f"user{i}@example.com") for i in range(1000)]
+users = [User(id=i, name=f"User{i}", email=f"user{i}@example.com") for i in range(2, 1002)]
 
-# 自動的にトランザクション内で実行され、高速です
+# 一つのトランザクションで挿入
 db.insert_many(users)
+assert db.count(User) == 1001
+```
+
+**1.3.0rc1 を使う場合**　メールアドレスだけを辞書で取り出し、件数を確認できます。`page_size` は一度に読む行数、`limit` は全体の上限です。
+
+```python
+with db.stream_select(User, ["email"], page_size=64, limit=100) as rows:
+    assert sum(1 for row in rows if row["email"]) == 100
 ```
 
 ## レッスン5: メンテナンス
@@ -131,6 +144,7 @@ db.rebuild_fts(Article)
 # 存在確認
 if db.exists(User, id=1):
     print("User exists")
+db.close()
 ```
 
 ## 次のステップ

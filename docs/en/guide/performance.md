@@ -8,7 +8,7 @@
 
 ## Choose a page size and snapshot lifetime
 
-In 1.3.0.dev0 (unreleased), [`stream_query()` and `stream_select()`](streaming.md) read a table with a single integer primary key from one snapshot. They suit exports and aggregations where the consumer releases processed rows. For an interactive list, independent page requests free the connection while the user decides what to view next.
+In 1.3.0rc1 (unreleased), [`stream_query()` and `stream_select()`](streaming.md) read a table with a single integer primary key from one snapshot. They suit exports and aggregations where the consumer releases processed rows. For an interactive list, independent page requests free the connection while the user decides what to view next.
 
 The following example assumes a registered `Article` model with `id: int` as its primary key. Request the next page after processing the first.
 

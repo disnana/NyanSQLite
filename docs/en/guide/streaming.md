@@ -1,6 +1,6 @@
 # Read large result sets from one snapshot
 
-**1.3.0.dev0 (unreleased)** adds `stream_query()` for validated models and `stream_select()` for dictionaries of selected fields. Both yield one row at a time in integer primary key order without keeping a list of every match. To try the development version, check out its source and run `python -m pip install -e .` from the repository root in a virtual environment.
+**1.3.0rc1 (unreleased)** adds `stream_query()` for validated models and `stream_select()` for dictionaries of selected fields. Both yield one row at a time in integer primary key order without keeping a list of every match. To try this release candidate, check out its source and run `python -m pip install -e .` from the repository root in a virtual environment.
 
 | Task | Method | What to expect |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ asyncio.run(main())
 - `page_size` defaults to 128 and accepts integers from 1 to 1,024, excluding `bool`. Invalid `page_size`, `limit` or `desc` values and unsupported keys raise `QueryValidationError`. Unregistered models raise `ModelNotRegisteredError`. Unknown fields raise `FieldNotFoundError`.
 - `stream_query()` uses the same decoding and model validation as `query()` on each page. If validation fails, iteration raises the error before yielding any row from that page. Files already written remain changed. To publish only complete exports, write to a temporary file and replace the destination on success.
 - `stream_select()` applies the same per-field decoders as `select()` and skips full model validation. Pass a nonempty `list[str]` of distinct field names in `fields`. Malformed lists raise `QueryValidationError`. Unknown fields raise `FieldNotFoundError`. The stream fetches the key internally for paging and only includes it in the dictionary if requested in `fields`.
-- Unless `limit=0`, the first iteration checks that the table still has a single `INTEGER PRIMARY KEY`. A mismatched key definition or a non-integer stored key raises `SchemaMismatchError`.
+- Unless `limit=0`, the first iteration checks that the table still has a single `INTEGER PRIMARY KEY`. A mismatched key definition or a non-integer stored key raises `SchemaMismatchError`. SQLite can allow NULL in an existing column declared `INTEGER PRIMARY KEY DESC`. A NULL key in the filtered, limited result triggers this error even at a descending page boundary.
 
 ## Snapshot and cleanup
 
@@ -101,7 +101,7 @@ In WAL mode, other connections can write while you read. A long read may delay c
 
 ## Compare read times locally
 
-Install the development version and `pytest-benchmark`, then run this command from the repository root.
+Install the release candidate and `pytest-benchmark`, then run this command from the repository root.
 
 ```bash
 python -m pytest tests/test_benchmark.py -k read_ids --benchmark-only

@@ -32,7 +32,7 @@ with NyanSQLite("app.db") as db:
 
 ## 登録後に参照列が消えたとき
 
-**1.3.0.dev0（未リリース）** では、モデルから生成する SQL の列名にテーブル名を付けます。たとえば登録後に別接続で `title` が `subject` に変わったとします。SQLite で二重引用符付き文字列の互換機能（DQS）が有効だと、`SELECT "title" FROM "article"` が各行に文字列 `"title"` を返すことがありました。`SELECT "article"."title" FROM "article"` は欠落した列を参照すると失敗します。
+**1.3.0rc1（未リリース）** では、モデルから生成する SQL の列名にテーブル名を付けます。たとえば登録後に別接続で `title` が `subject` に変わったとします。SQLite で二重引用符付き文字列の互換機能（DQS）が有効だと、`SELECT "title" FROM "article"` が各行に文字列 `"title"` を返すことがありました。`SELECT "article"."title" FROM "article"` は欠落した列を参照すると失敗します。
 
 - `query()`、`get()`、`search()`、`stream_query()` のモデル読み取り、`select()` と `stream_select()` の指定列、絞り込み、並べ替えなどが対象です。更新や削除の条件でも、消えた列を文字列と誤認しません。`execute_raw()` の SQL と SQLite の DQS 設定は変えません。
 - 欠落した列への参照には `apsw.SQLError` または `sqlite3.OperationalError` が発生します。読み取り中のスナップショットがまだ旧スキーマなら、終了後の次の読み取りで判明する場合があります。ストリームの主キー定義が一致しないときは `SchemaMismatchError` です。

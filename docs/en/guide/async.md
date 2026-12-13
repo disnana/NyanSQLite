@@ -25,7 +25,7 @@ class Article(BaseModel):
 
 
 async def main():
-    async with NyanSQLiteAIO("app.db") as db:
+    async with NyanSQLiteAIO(":memory:") as db:
         await db.register(Article)
         await db.insert(Article(id=1, title="Hello", author="neko"))
 
@@ -42,7 +42,7 @@ if __name__ == "__main__":
 
 ## Reading large results
 
-In 1.3.0.dev0 (unreleased), use `async with` for `stream_query()` and `stream_select()`. Existing `await db.query(...)` calls still return lists. Run this inside the `async with NyanSQLiteAIO(...) as db:` block above.
+In 1.3.0rc1 (unreleased), use `async with` for `stream_query()` and `stream_select()`. Existing `await db.query(...)` calls still return lists. Run this inside the `async with NyanSQLiteAIO(...) as db:` block above.
 
 ```python
 async with db.stream_query(Article, page_size=128) as rows:

@@ -1,6 +1,6 @@
 # 大量の行を一つのスナップショットから読む
 
-**1.3.0.dev0（開発中・未リリース）** では、`stream_query()` で検証済みモデル、`stream_select()` で指定列の辞書を1件ずつ受け取れます。いずれも全件のリストを保持せずに、整数主キーの順に読みます。開発版を試す場合は、このバージョンのソースを取得して、仮想環境でリポジトリ直下から `python -m pip install -e .` を実行してください。
+**1.3.0rc1（リリース候補・未公開）** では、`stream_query()` で検証済みモデル、`stream_select()` で指定列の辞書を1件ずつ受け取れます。いずれも全件のリストを保持せずに、整数主キーの順に読みます。このリリース候補を試す場合は、このバージョンのソースを取得して、仮想環境でリポジトリ直下から `python -m pip install -e .` を実行してください。
 
 | 目的 | 使うメソッド | 判断の目安 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ asyncio.run(main())
 - `page_size` は既定値128、範囲は1〜1,024の整数（`bool` は不可）です。不正な `page_size`、`limit`、`desc` や未対応の主キーは `QueryValidationError`、未登録のモデルは `ModelNotRegisteredError`、未知のフィールドは `FieldNotFoundError` になります。
 - `stream_query()` は各ページを復号し、`query()` と同じモデル検証を行います。検証に失敗すると反復中に例外が伝わり、失敗したページの行は渡されません。先に書き出したファイルなどはロールバックされないので、完全な出力が必要なら一時ファイルへ書き、成功後に置き換えてください。
 - `stream_select()` は `select()` と同じ列ごとの変換を行い、モデル全体の検証を省きます。`fields` は重複のない空でない `list[str]` です。形式が不正な場合は `QueryValidationError`、未知の列名は `FieldNotFoundError` になります。ページの境界に使う主キーは内部で取得し、`fields` に含めた場合だけ辞書に返します。
-- `limit=0` を除き、最初の反復でテーブルに単一の `INTEGER PRIMARY KEY` があることを再確認します。登録後の変更でキーが一致しない場合や、読み出したキーが整数でない場合は `SchemaMismatchError` になります。
+- `limit=0` を除き、最初の反復でテーブルに単一の `INTEGER PRIMARY KEY` があることを再確認します。登録後の変更でキーが一致しない場合や、読み出したキーが整数でない場合は `SchemaMismatchError` になります。既存テーブルの列定義が `INTEGER PRIMARY KEY DESC` の場合、SQLite は NULL を許すことがあります。条件と `limit` の範囲に NULL キーがあれば、降順のページ境界でも例外になります。
 
 ## いつ読み取りが終わるか
 
@@ -101,7 +101,7 @@ WAL モードでは別接続から書き込めますが、長時間の読み取�
 
 ## 手元で読み取り時間を比較する
 
-開発版と `pytest-benchmark` をインストールし、リポジトリ直下で実行します。
+このリリース候補と `pytest-benchmark` をインストールし、リポジトリ直下で実行します。
 
 ```bash
 python -m pytest tests/test_benchmark.py -k read_ids --benchmark-only

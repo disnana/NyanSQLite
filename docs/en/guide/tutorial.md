@@ -11,8 +11,10 @@ A step-by-step guide to learning NyanSQLite, from basics to advanced usage.
 ## Installation
 
 ```bash
-pip install nyansqlite
+python -m pip install nyansqlite
 ```
+
+Run the examples in order. They use in-memory databases so you can repeat the tutorial. The optional streaming example needs the unpublished 1.3.0rc1. In a virtual environment, run `python -m pip install -e .` at the root of this checkout to try it.
 
 ## Lesson 1: Your First Database
 
@@ -29,15 +31,16 @@ class User(BaseModel):
     id: int
     name: str
     email: str
+    age: int = 0
 
 # 2. Initialize the database
-db = NyanSQLite("tutorial.db")
+db = NyanSQLite(":memory:")
 
 # 3. Register the model (table is created automatically)
 db.register(User)
 
 # 4. Insert data
-user = User(id=1, name="Alice", email="alice@example.com")
+user = User(id=1, name="Alice", email="alice@example.com", age=35)
 db.insert(user)
 
 # 5. Retrieve data
@@ -51,9 +54,9 @@ db.close()
 ### Using Context Manager
 
 ```python
-with NyanSQLite("tutorial.db") as db:
+with NyanSQLite(":memory:") as db:
     db.register(User)
-    # operations...
+    assert db.count(User) == 0
 # Automatically closed here
 ```
 
@@ -71,8 +74,10 @@ class Article(BaseModel):
     body: Searchable[str]        # Full-text search target
     category: str = "general"
 
-db = NyanSQLite("blog.db")
+db = NyanSQLite(":memory:")
 db.register(Article)
+db.register(User)
+db.insert(user)
 
 # Insert data
 db.insert(Article(id=1, author="neko", title="SQLite Basics", body="NyanSQLite is handy."))
@@ -113,10 +118,18 @@ recent = db.query(User, order_by="id", desc=True, limit=5)
 Use `insert_many` for handling large datasets.
 
 ```python
-users = [User(id=i, name=f"User{i}", email=f"user{i}@example.com") for i in range(1000)]
+users = [User(id=i, name=f"User{i}", email=f"user{i}@example.com") for i in range(2, 1002)]
 
-# Automatically runs within a transaction for high speed
+# Insert in one transaction
 db.insert_many(users)
+assert db.count(User) == 1001
+```
+
+**Optional for 1.3.0rc1**. Read only email addresses and check the count. `page_size` caps rows per fetch and `limit` caps the total.
+
+```python
+with db.stream_select(User, ["email"], page_size=64, limit=100) as rows:
+    assert sum(1 for row in rows if row["email"]) == 100
 ```
 
 ## Lesson 5: Maintenance
@@ -131,6 +144,7 @@ db.rebuild_fts(Article)
 # Check existence
 if db.exists(User, id=1):
     print("User exists")
+db.close()
 ```
 
 ## Next Steps

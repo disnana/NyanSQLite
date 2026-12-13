@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "NyanSQLite"
   text: "Pydantic-native SQLite Wrapper"
-  tagline: "Pydantic models as database schemas.<br>Type-safe, High-performance, Full-text search enabled."
+  tagline: "Register Pydantic models and read the rows and fields you need from SQLite."
   image:
     src: /logo.svg
     alt: NyanSQLite Logo
@@ -13,20 +13,29 @@ hero:
       text: Get Started
       link: /en/guide
     - theme: alt
+      text: 1.3.0rc1 changes
+      link: /en/changelog
+    - theme: alt
       text: GitHub
       link: https://github.com/disnana/NyanSQLite
 
 features:
-  - title: "Pydantic Native"
-    details: "Automatically generate tables by registering Pydantic models. Use type hints directly as your schema."
-  - title: "Type-safe Validation"
-    details: "Pydantic's powerful validation runs automatically on inserts and updates, ensuring data integrity."
-  - title: "Django-like Queries"
-    details: "Intuitive keywords like `name__like` or `age__gt` for complex searches without writing SQL."
-  - title: "Fast Full-text Search"
-    details: "Built-in FTS5 support. Enable rapid text search by simply adding the `Searchable` annotation."
-  - title: "Auto Serialization"
-    details: "Transparently store and retrieve complex types like lists, dicts, datetime, and Enums via automatic JSON serialization."
-  - title: "Comprehensive Docs"
-    details: "Bilingual (EN/JA) documentation covering everything from tutorials to best practices."
+  - title: "Model registration"
+    details: "Create tables from type hints and check existing schemas at registration."
+    link: /en/guide
+  - title: "Streaming reads"
+    details: "Iterate over validated models or selected fields in integer primary key order."
+    link: /en/streaming
+  - title: "Filters and full-text search"
+    details: "Use field filters or FTS5 to find records. Select individual fields to retrieve dictionaries."
+    link: /en/tutorial
+  - title: "Async operations"
+    details: "Use NyanSQLiteAIO for asynchronous reads, writes and streaming."
+    link: /en/async
+  - title: "Transactions"
+    details: "Commit related operations together or roll them back on failure."
+    link: /en/transactions
+  - title: "Schema changes"
+    details: "Diagnose missing or renamed columns and plan a migration."
+    link: /en/error_handling
 ---

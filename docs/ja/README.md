@@ -2,6 +2,8 @@
 
 Pydanticモデルをそのままデータベーススキーマとして利用できる、型安全で高性能なSQLiteラッパー。
 
+[1.3.0rc1 の変更点とオプション一覧](../../CHANGELOG.md#更新履歴) · [モデルと指定列の読み分け](guide/streaming.md)
+
 ## 目次
 
 - [コンセプト](#コンセプト)
@@ -39,8 +41,8 @@ Pydanticモデルをそのままデータベーススキーマとして利用で
 
 ### 設計原則
 
-1. **即時永続化**: すべての書き込み操作は即座にSQLiteに保存。
-2. **スレッドセーフ**: `threading.Lock`による安全なマルチスレッドアクセス。
+1. **トランザクション**　`atomic()` 内の書き込みは外側のトランザクションがコミットすると確定します。
+2. **接続の共有**　同期版は `threading.RLock`、非同期版は同じイベントループ内の非同期ロックで接続へのアクセスを直列化します。
 3. **設定不要**: パフォーマンス最適化された合理的なデフォルト（WALモード等）。
 
 ---
@@ -51,9 +53,9 @@ Pydanticモデルをそのままデータベーススキーマとして利用で
 pip install nyansqlite
 ```
 
-**必要条件:**
-- Python 3.9以上
-- Pydantic 2.0以上
+Python 3.9 以上に対応し、`apsw>=3.40.0.0` と `pydantic>2.0.0` がインストールされます。
+
+**1.3.0rc1 は未公開です。** リリース候補を試すときは、専用の仮想環境を有効にし、この版のソースのルートで `python -m pip install -e .` を実行します。1.2.1 と同じモデルを使う場合は、データ変換は不要です。既存ファイルで試す前にコピーを作り、`register()` でスキーマを確認してください。アプリで `orjson` を直接使う場合は依存関係に追加してください。
 
 ---
 
@@ -74,14 +76,14 @@ class Article(BaseModel):
     views: int = 0
 
 # 2. DB初期化＆テーブル作成
-db = NyanSQLite("blog.db")
+db = NyanSQLite(":memory:")
 db.register(Article)
 
 # 3. データ挿入
 db.insert(Article(
     id=1,
     author="neko",
-    title="SQLiteを使いこなそう",
+    title="SQLite 入門",
     body="NyanSQLiteで簡単にデータ管理ができます。"
 ))
 
@@ -105,12 +107,12 @@ db.close()
 - **[チュートリアル](guide/tutorial.md)**: 複数テーブルや高度な機能を含む詳細な例。
 - **[バリデーション](guide/validation.md)**: Pydanticによるスキーマ検証とデータ型の扱い。
 - **[非同期サポート](guide/async.md)**: 非同期環境での使用方法。
-- **[大量の行の読み取り](guide/streaming.md)** — 1.3.0.dev0（未リリース）でモデルや指定列を1件ずつ処理する。
+- **[大量の行の読み取り](guide/streaming.md)** — 1.3.0rc1（未リリース）でモデルや指定列を1件ずつ処理する。
 - **[トランザクション](guide/transactions.md)**: データの整合性と一括書き込みの最適化。
 - **[エラーハンドリング](guide/error_handling.md)**: 例外処理とトラブルシューティング。
 - **[パフォーマンス](guide/performance.md)**: NyanSQLiteの速度チューニング。
 - **[ベストプラクティス](guide/best_practices.md)**: 本番環境での推奨パターン。
-- **[暗号化](guide/encryption.md)**: データの安全な保存。
+- **[暗号化](guide/encryption.md)** — アプリ側でフィールドを暗号化する例です。ライブラリに透過暗号化機能はありません。
 - **[例外クラス](guide/exceptions.md)**: 例外クラスの詳細リファレンス。
 
 ---

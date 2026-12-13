@@ -14,8 +14,8 @@ class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserializatio
 
 - `path` (str): Path to the database file. Defaults to an in-memory database (`:memory:`).
 - `wal` (bool): Whether to enable WAL (Write-Ahead Logging) mode. Defaults to `True`.
-- `strict_deserialization` (bool): If `True`, raises an exception on deserialization failure when reading data. If `False` (default), emits a warning and returns the raw data.
-- Set `statement_cache_size` to choose the number of SQL statements to cache. `None` uses the backend default.
+- `strict_deserialization` controls malformed JSON and date handling. Set `True` to raise `ValueError`. The default `False` warns and returns the raw value. Subsequent [model validation](./validation) can still fail.
+- Set `statement_cache_size` to a nonnegative integer to choose the number of SQL statements to cache. Zero disables caching. `None` uses the backend default.
 
 ## NyanSQLiteAIO
 
@@ -24,6 +24,8 @@ class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserializa
 ```
 
 `NyanSQLiteAIO` accepts the same options. See [async operations](./async) and [streaming reads](./streaming).
+
+The signatures below show the synchronous client. With the async client, await reads, writes and `close()`. Use `async with` for `stream_query()`, `stream_select()` and `atomic()`. Access `registered_models()` and `db.backend` directly.
 
 The `db.backend` property returns the backend name (`"apsw"` or `"sqlite3"`). Manage transactions with [`atomic()`](./transactions).
 
@@ -39,7 +41,7 @@ def register(model: type[BaseModel], *, on_mismatch: str = 'error', allow_destru
 
 Registers a Pydantic model and automatically creates the corresponding table, indexes, and FTS5 virtual table.
 
-By default, schema mismatches raise `SchemaMismatchError`. In 1.3.0.dev0, if another connection changes columns after registration, generated SQL raises a backend error when referencing a missing ordinary column. See [registration and migration](./error_handling).
+By default, schema mismatches raise `SchemaMismatchError`. In 1.3.0rc1, if another connection changes columns after registration, generated SQL raises a backend error when referencing a missing ordinary column. See [registration and migration](./error_handling).
 
 ---
 
@@ -81,7 +83,7 @@ Inserts a model instance into the database.
 def insert_many(objs: list[M]) -> int
 ```
 
-Inserts multiple model instances in bulk. Automatically uses a transaction for high performance.
+Inserts a list of one model type in a single transaction and returns the count. An empty list returns zero. Mixing model types raises `TypeError`.
 
 ---
 
@@ -145,11 +147,11 @@ user = db.get(User, email="taro@example.com")
 db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0.dev0 (unreleased)**. Open with `with` to iterate over validated models using the same filters as `query()`. With `NyanSQLiteAIO` use `async with` and `async for`. Iterate inside the block on the thread or task that opened it.
+**1.3.0rc1 (unreleased)**. Open with `with` to iterate over validated models using the same filters as `query()`. With `NyanSQLiteAIO` use `async with` and `async for`. Iterate inside the block on the thread or task that opened it.
 
 - Register a model with a single integer primary key. The default order is ascending. Set `desc=True` for descending order. Custom `order_by` and `offset` are unsupported.
 - `page_size` takes an integer from 1 to 1,024. `limit` caps the entire result and takes a nonnegative integer or `None`. Neither accepts `bool`. `desc` takes a `bool`.
-- Pages share one snapshot. Leave the block promptly, even on early exit. An enclosing `atomic()` transaction remains open.
+- The first iteration checks the stored primary key definition. All pages share one snapshot. A zero `limit` skips the table read. Leave the block promptly, even on early exit. An enclosing `atomic()` transaction remains open.
 
 [Examples, validation errors and WAL considerations](./streaming)
 
@@ -161,7 +163,7 @@ db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs
 db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0.dev0 (unreleased)**. Use the same filters, paging options and context managers as `stream_query()`. Each row is a dictionary decoded like `select()`, without full model validation. The stream reads the primary key internally and only returns requested fields.
+**1.3.0rc1 (unreleased)**. Use the same filters, paging options and context managers as `stream_query()`. Each row is a dictionary decoded like `select()`, without full model validation. The stream reads the primary key internally and only returns requested fields.
 
 `fields` must be a nonempty `list[str]` of distinct names. Malformed lists raise `QueryValidationError` and unknown fields raise `FieldNotFoundError`. [Sync and async examples](./streaming)
 
@@ -333,17 +335,6 @@ def migrate(model: type[BaseModel], *, allow_destructive: bool = False, dry_run:
 
 ### `atomic`
 
-```python
-def atomic() -> Generator[None, None, None]
-```
-
 Group operations using `with db.atomic():` or `async with db.atomic():`. Nested blocks use savepoints. See [transactions](./transactions).
-
-::: tip Example
-```python
-with db.atomic():
-    db.insert(User(id=1, name="Taro"))
-```
-:::
 
 ---

@@ -4,27 +4,37 @@ outline: [2, 3]
 
 # CHANGELOG
 
-## [1.3.0.dev0] - Unreleased
+## [1.3.0rc1] - Unreleased
 
-### Added
+This release candidate adds streaming reads to both clients. Existing `query()` and `select()` calls still return lists. Upgrading from 1.2.1 with the same models requires no data conversion.
 
-- Added `stream_query()` and `stream_select()` to both clients. The former yields validated Pydantic models. The latter yields dictionaries of decoded fields and only includes the primary key when requested.
-- Read a registered model with one integer primary key from a single snapshot. Set `page_size` to 1–1,024 rows (default 128), `desc=True` for descending order and `limit` for a total cap. Existing `query()` and `select()` calls still return lists.
-- Exported the base exception as `from nyansqlite import NyanSQLiteError`. The existing `nyansqlite.exceptions` import remains available.
+### New features and options
+
+| Use case | API or option | Behavior |
+| --- | --- | --- |
+| Validate complete records | `stream_query(Model, ...)` | Validates a page of Pydantic models before yielding its first row. |
+| Export selected columns | `stream_select(Model, fields, ...)` | Yields decoded dictionaries. Pass a nonempty list of distinct field names. Include the key explicitly to return it. |
+| Set page size and order | `page_size=128`, `desc=False` | Fetch 1–1,024 rows per page in integer primary key order. Set `desc=True` for descending order. |
+| Cap the total output | `limit=None` | All matches by default. A nonnegative integer applies across pages. Zero skips the table read. |
+| Catch library errors | `from nyansqlite import NyanSQLiteError` | The `nyansqlite.exceptions` import still works. Pydantic and SQLite errors remain separate. |
+
+Both streams require a registered model with one integer primary key. Use `with` and `for`, or `async with` and `async for` in one task. The pages share one snapshot. Leave the block promptly, including after `break`. Long reads can delay WAL checkpoints. Use `query()` or `select()` for custom ordering or offsets.
 
 ### Fixes and upgrade notes
 
-- Qualified model columns in generated SQL. If a column is renamed or dropped after registration, SQLite’s double-quoted string compatibility (DQS) can no longer turn the missing column name into a literal and silently return incorrect values or matches. Column naming PRAGMAs preserve the requested dictionary keys in `select()`.
-- Explicit `rowid`, `oid` and `_rowid_` model columns are checked before access. If one disappears, `SchemaMismatchError` prevents reading the hidden SQLite row ID.
-- Disambiguated `search()` when an ordinary column shares a name with an FTS5 hidden column.
-- Finish reading before changing the schema. A reference to a missing ordinary column now surfaces a backend error. Call `register()` to check the entire table against the model. `execute_raw()` and the connection’s DQS settings are unchanged.
+- Fixed a descending page boundary in the preview streams. SQLite permits NULL in some existing columns declared `INTEGER PRIMARY KEY DESC`. Both streams raise `SchemaMismatchError` if a matching NULL key falls within the requested result, even after a full page.
+- Qualified model columns in generated SQL. After a column is renamed or dropped, SQLite’s double-quoted string compatibility (DQS) could return the column name as a literal or match the wrong rows, including on updates and deletes. Referencing a missing ordinary column now raises a backend error. The SQL passed to `execute_raw()` and the connection’s DQS settings are unchanged.
+- Check explicit `rowid`, `oid` and `_rowid_` columns in the same transaction as the operation. A missing alias raises `SchemaMismatchError` to prevent access to the hidden SQLite row ID. Finish active reads before schema changes and use `register()` to check the whole model.
+- Preserved the requested keys in `select()` dictionaries under different column naming PRAGMAs. Disambiguated `search()` when an ordinary column shares a name with an FTS5 hidden column.
+- Fixed the async read benchmarks on Python 3.9. The client now opens inside the event loop that runs the benchmark.
 
-### Security and optional dependencies
+### Optional dependencies
 
-- Removed `orjson` from the direct dependencies of `[speed]`, `[dev]` and `[all]` after OSV reported security advisories for `orjson` 3.13.0 (`PYSEC-2026-4403` through `PYSEC-2026-4406`). All three extras remain available. NyanSQLite does not use `orjson` internally.
-- If your application imports `orjson`, declare it directly in your project. Check the advisories for fixes and manage the version and updates in your application’s dependency files.
+Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[all]`. All three extras remain available. JSON storage and decoding are unchanged. If your application imports `orjson`, declare it directly and check its version against the advisories for 3.13.0.
 
-[Streaming guide](./streaming) · [Handling schema changes](./error_handling)
+[PYSEC-2026-4403](https://osv.dev/vulnerability/PYSEC-2026-4403) · [PYSEC-2026-4404](https://osv.dev/vulnerability/PYSEC-2026-4404) · [PYSEC-2026-4405](https://osv.dev/vulnerability/PYSEC-2026-4405) · [PYSEC-2026-4406](https://osv.dev/vulnerability/PYSEC-2026-4406)
+
+[Streaming examples](./streaming) · [Handling schema changes](./error_handling) · [Exceptions](./exceptions)
 
 ---
 

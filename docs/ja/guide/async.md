@@ -25,7 +25,7 @@ class Article(BaseModel):
 
 
 async def main():
-    async with NyanSQLiteAIO("app.db") as db:
+    async with NyanSQLiteAIO(":memory:") as db:
         await db.register(Article)
         await db.insert(Article(id=1, title="Hello", author="neko"))
 
@@ -42,7 +42,7 @@ if __name__ == "__main__":
 
 ## 大きな結果を読み取る
 
-1.3.0.dev0（未リリース）の `stream_query()` と `stream_select()` は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
+1.3.0rc1（未リリース）の `stream_query()` と `stream_select()` は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
 
 ```python
 async with db.stream_query(Article, page_size=128) as rows:

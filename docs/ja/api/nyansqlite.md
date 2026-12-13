@@ -13,8 +13,8 @@ class NyanSQLite:
 
 - `path` (str): データベースファイルのパス。デフォルトはメモリ内データベース (`:memory:`)。
 - `wal` (bool): WAL (Write-Ahead Logging) モードを有効にするかどうか。デフォルトは `True`。
-- `strict_deserialization` (bool): `True` の場合、データ読み込み時のデシリアライズ失敗で例外を発生させます。`False`（デフォルト）の場合、警告を出して生データを返します。
-- `statement_cache_size` で SQL 文のキャッシュ件数を指定します。`None` はバックエンドの既定値です。
+- `strict_deserialization` は不正な JSON・日時の復号失敗時に `True` で `ValueError` が発生し、既定の `False` では警告と元の値を返します。その後の [モデル検証](../guide/validation.md) で例外になる場合もあります。
+- `statement_cache_size` には SQL 文のキャッシュ件数を0以上の整数で指定します。`0` で無効、`None` でバックエンドの既定値を使います。
 
 ### `NyanSQLiteAIO`
 
@@ -30,7 +30,7 @@ def register(self, model: type[BaseModel], *, on_mismatch="error", allow_destruc
 ```
 Pydanticモデルを登録し、対応するテーブル、インデックス、FTS5仮想テーブルを自動的に作成します。
 
-既定ではスキーマが異なると `SchemaMismatchError` になります。登録後に別接続で列を変更すると、1.3.0.dev0 以降の生成 SQL は通常の列が消えていれば参照時にバックエンドの例外を返します。[再登録と移行手順](../guide/error_handling.md)
+既定ではスキーマが異なると `SchemaMismatchError` になります。登録後に別接続で列を変更すると、1.3.0rc1 以降の生成 SQL は通常の列が消えていれば参照時にバックエンドの例外を返します。[再登録と移行手順](../guide/error_handling.md)
 
 ### `insert`
 ```python
@@ -42,7 +42,7 @@ def insert(self, obj: M) -> M
 ```python
 def insert_many(self, objs: list[M]) -> int
 ```
-複数のモデルインスタンスを一括で挿入します。内部で自動的にトランザクションが使用され、大量のデータも高速に処理されます。
+同じモデル型のリストを一つのトランザクションで挿入し、件数を返します。空リストでは 0、複数のモデル型が混在すると `TypeError` になります。
 
 ### `query`
 ```python
@@ -62,11 +62,11 @@ Djangoライクなフィルタリングを使用してデータを検索し、�
 db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0.dev0（未リリース）** で追加。`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
+**1.3.0rc1（未リリース）** で追加。`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
 
 - 単一の整数主キーを持つ登録済みモデルが対象です。昇順が既定で、`desc=True` で降順になります。`order_by` と `offset` は使えません。
 - `page_size` は1〜1,024の整数、`limit` は全体の上限（0以上の整数または `None`）です。どちらにも `bool` は使えません。`desc` は `bool` です。
-- 走査中は同じスナップショットを保持します。早期終了時もブロックを抜けて解放してください。`atomic()` 内では外側のトランザクションが続きます。
+- 最初の反復で主キー定義を確認し、全ページで同じスナップショットを保持します。`limit=0` では表を読みません。早期終了時もブロックを抜けて解放してください。`atomic()` 内では外側のトランザクションが続きます。
 
 [実行例・検証エラー・WAL の注意点](../guide/streaming.md)
 
@@ -76,7 +76,7 @@ db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs
 db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0.dev0（未リリース）** で追加。`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
+**1.3.0rc1（未リリース）** で追加。`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
 
 `fields` は重複のない空でない `list[str]` です。形式が不正な場合は `QueryValidationError`、未知の列は `FieldNotFoundError` になります。[同期・非同期の例](../guide/streaming.md)
 

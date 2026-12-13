@@ -12,10 +12,10 @@ NyanSQLiteは、Pydantic v2の強力なバリデーション機能をそのま�
 
 ## Pydanticによる自動バリデーション
 
-NyanSQLiteは `BaseModel` を継承したクラスを `register()` することで、挿入時や更新時に Pydantic のバリデーションを自動的に実行します。
+Pydantic は `User(...)` でモデルを作るときに入力を検証します。`insert()` と `insert_many()` には検証済みのモデルを渡します。代入後にも検証が必要なら `ConfigDict(validate_assignment=True)` を使います。
 
 ```python
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, ValidationError
 from nyansqlite import NyanSQLite
 
 class User(BaseModel):
@@ -24,7 +24,7 @@ class User(BaseModel):
     email: str # EmailStr を使うには pydantic[email] が必要
     age: int = Field(ge=0, le=150)
 
-db = NyanSQLite("users.db")
+db = NyanSQLite(":memory:")
 db.register(User)
 
 # OK
@@ -33,7 +33,7 @@ db.insert(User(id=1, name="Alice", email="alice@example.com", age=30))
 # バリデーション失敗 (Pydantic の ValidationError が発生)
 try:
     db.insert(User(id=2, name="A", email="invalid", age=-1))
-except Exception as e:
+except ValidationError as e:
     print(f"バリデーション失敗: {e}")
 ```
 
@@ -45,19 +45,19 @@ except Exception as e:
 # 年齢を不正な値に更新しようとする
 try:
     db.update(User, where={"id": 1}, age=200) # Field(le=150) に違反
-except Exception as e:
+except ValidationError as e:
     print(f"更新失敗: {e}")
 ```
 
 ## 複雑な型のバリデーション
 
-Pydantic の機能をフルに活用して、リストや辞書、列挙型（Enum）なども安全に保存できます。
+リストや辞書は JSON で保存します。文字列の列挙値を含む場合は、以下のように `str` を継承することで JSON に文字列として保存できます。
 
 ```python
 from typing import List, Dict
 from enum import Enum
 
-class Role(Enum):
+class Role(str, Enum):
     ADMIN = "admin"
     USER = "user"
 
@@ -70,10 +70,13 @@ db.register(Profile)
 
 # 自動的に JSON シリアライズされ、取得時には元の型に戻ります
 db.insert(Profile(
-    id=1, 
-    roles=[Role.ADMIN], 
+    id=1,
+    roles=[Role.ADMIN],
     metadata={"login": "2024-01-01"}
 ))
+assert db.get(Profile, id=1).roles[0] is Role.ADMIN
+assert db.select(Profile, ["roles"]) == [{"roles": ["admin"]}]
+db.close()
 ```
 
 ## 厳格なデシリアライズ（`strict_deserialization`）
@@ -84,12 +87,13 @@ db.insert(Profile(
 - `strict_deserialization=True`: `ValueError` を発生させます。
 
 ```python
-db = NyanSQLite("app.db", strict_deserialization=True)
+with NyanSQLite(":memory:", strict_deserialization=True) as db:
+    db.register(Profile)
 ```
 
 ## 読み取り時の検証
 
-[ストリーミング](streaming.md) では、`stream_query()` が `query()` と同じモデル検証をページごとに行います。`stream_select()` と `select()` は指定列を復号した辞書を返し、モデル全体の検証を省きます。フィールド間の制約や独自バリデータに依存する処理にはモデルを使ってください。
+[ストリーミング](streaming.md) では、`stream_query()` が `query()` と同じモデル検証をページごとに行います。`stream_select()` と `select()` は指定列を復号した辞書を返し、モデル全体の検証を省きます。フィールド間の制約や独自バリデータに依存する処理にはモデルを使ってください。`strict_deserialization=False` でも、復号後の値をモデルに変換できなければ `ValidationError` が発生します。
 
 ## 関連リファレンス
 
