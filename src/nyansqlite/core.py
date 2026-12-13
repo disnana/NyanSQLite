@@ -6,10 +6,11 @@ import threading
 from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from numbers import Integral
-from typing import Any, Optional, TypeVar
+from typing import Any, Optional, TypeVar, Union, overload
 
 from pydantic import BaseModel
 
+from . import _reads
 from ._connection import NyanConnection
 from ._insert import can_bind_fields_directly, insert_dumped_rows, insert_statement, model_insert_row
 from ._migrate import MigrationPlan, register_model, run_migration
@@ -35,6 +36,7 @@ from .exceptions import (
 )
 
 M = TypeVar("M", bound=BaseModel)
+R = TypeVar("R", bound=BaseModel)
 
 
 # ── WHERE clause builder ──────────────────────────────────────────────── #
@@ -771,6 +773,113 @@ class NyanSQLite:
         with self._lock:
             cols, rows = meta.sql.execute_rows(sql, tuple(values + page_values))
         return self._from_rows(model, meta, cols, rows)
+
+    def select_as(
+        self,
+        model: type[BaseModel],
+        result_model: type[R],
+        *,
+        fields: Optional[list[str]] = None,
+        where: Optional[Mapping[str, Any]] = None,
+        order_by: Optional[str] = None,
+        desc: bool = False,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> list[R]:
+        """必要な列だけを復号し、未登録の返却モデルでも一括検証します。
+
+        Validate projected rows as result_model. Infer columns from field names
+        or string validation aliases, or supply explicit source fields.
+        """
+        meta = self._meta(model)
+        read, decode = _reads.select_as(
+            self._conn, meta, result_model, fields, _build_where((), _reads.filters(where), meta),
+            order_by, desc, _limit_sql(limit, offset),
+        )
+        with self._lock:
+            columns, rows = read()
+        return decode(columns, rows)
+
+    def aggregate(
+        self,
+        model: type[BaseModel],
+        field: str,
+        *,
+        functions: Union[tuple[str, ...], list[str]] = ("count", "sum", "min", "max"),  # noqa: UP007 - typing.get_type_hints on Python 3.9
+        where: Optional[Mapping[str, Any]] = None,
+    ) -> dict[str, Optional[Union[int, float]]]:  # noqa: UP007
+        """数値列の NULL を除き、指定された集計を一度に計算します。
+
+        Aggregate an int or float column in one query. With no non-NULL values
+        count is zero and sum, min and max are None.
+        """
+        meta = self._meta(model)
+        read = _reads.aggregate(
+            self._conn, meta, field, functions, _build_where((), _reads.filters(where), meta),
+        )
+        with self._lock:
+            return read()
+
+    def get_many(
+        self,
+        model: type[M],
+        keys: Union[list[Any], tuple[Any, ...]],  # noqa: UP007
+        *,
+        require_all: bool = False,
+        chunk_size: int = 900,
+    ) -> list[Optional[M]]:
+        """主キーを入力順に一括取得し、重複キーは同じモデルを返します。
+
+        Read int, str or bytes keys in one snapshot. Missing keys yield None
+        or raise KeyError for the first missing key when require_all is true.
+        """
+        meta = self._meta(model)
+        read, decode = _reads.get_many(
+            self._conn, meta, keys, require_all, chunk_size,
+            lambda columns, rows: self._from_rows(model, meta, columns, rows),
+        )
+        with self._lock:
+            columns, rows = read()
+        return decode(columns, rows)
+
+    @overload
+    def page_after(
+        self, model: type[M], *, order_by: Union[tuple[str, ...], list[str]], after: Optional[tuple[Any, ...]] = None,  # noqa: UP007
+        desc: bool = False, limit: int = 50, where: Optional[Mapping[str, Any]] = None, fields: None = None,
+    ) -> tuple[list[M], Optional[tuple[Any, ...]]]: ...
+
+    @overload
+    def page_after(
+        self, model: type[BaseModel], *, order_by: Union[tuple[str, ...], list[str]], after: Optional[tuple[Any, ...]] = None,  # noqa: UP007
+        desc: bool = False, limit: int = 50, where: Optional[Mapping[str, Any]] = None, fields: list[str],
+    ) -> tuple[list[dict[str, Any]], Optional[tuple[Any, ...]]]: ...
+
+    def page_after(
+        self,
+        model: type[M],
+        *,
+        order_by: Union[tuple[str, ...], list[str]],  # noqa: UP007
+        after: Optional[tuple[Any, ...]] = None,
+        desc: bool = False,
+        limit: int = 50,
+        where: Optional[Mapping[str, Any]] = None,
+        fields: Optional[list[str]] = None,
+    ) -> tuple[Union[list[M], list[dict[str, Any]]], Optional[tuple[Any, ...]]]:  # noqa: UP007
+        """複合順で最大 limit 件と次の境界を返します。末尾は整数主キーです。
+
+        Order by non-null int or str columns ending in the integer primary key.
+        Pass the returned tuple as after for the same query. None ends the scan.
+        Supply fields for projected dictionaries. Each call reads its own page.
+        """
+        meta = self._meta(model)
+        read, decode = _reads.page_after(
+            self._conn, meta, order_by, after, desc, limit,
+            _build_where((), _reads.filters(where), meta), fields,
+            lambda columns, rows: self._from_rows(model, meta, columns, rows),
+        )
+        with self._lock:
+            columns, rows = read()
+        return decode(columns, rows)
 
     # ── SELECT (partial read) ─────────────────────────────────────────── #
 
