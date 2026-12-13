@@ -183,7 +183,7 @@ jobs:
 
     - name: Install dependencies
       run: |
-        uv pip install --system pytest pytest-asyncio pytest-xdist pytest-cov apsw pydantic cryptography orjson lru-dict
+        uv pip install --system pytest pytest-asyncio pytest-xdist pytest-cov apsw pydantic cryptography lru-dict
         uv pip install --system -e ".[dev]"
 
     # Windows: TEMP optimization + fixed parallelism
