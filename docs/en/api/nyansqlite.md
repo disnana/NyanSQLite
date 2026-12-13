@@ -6,7 +6,7 @@ Complete documentation for the Pydantic-native `NyanSQLite` class.
 
 ```python
 class NyanSQLite:
-    def __init__(self, path: str = ":memory:", wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None) -> None: ...
+    def __init__(self, path: str = ":memory:", wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None) -> None: ...
 ```
 
 ### Constructor
@@ -15,10 +15,15 @@ class NyanSQLite:
 - `wal` (bool): Whether to enable WAL (Write-Ahead Logging) mode. Defaults to `True`.
 - `strict_deserialization` controls malformed JSON and date handling. Set `True` to raise `ValueError`. The default `False` warns and returns the raw value. Subsequent [model validation](../guide/validation.md) can still fail.
 - Set `statement_cache_size` to a nonnegative integer to choose the number of SQL statements to cache. Zero disables caching. `None` uses the backend default.
+- **Development only.** `busy_timeout_ms=None` preserves the driver default on connection. Set an integer from `0` to `2**31 - 1` for SQLite lock waits in milliseconds. Zero disables waiting. Booleans are invalid.
 
 ### `NyanSQLiteAIO`
 
-`NyanSQLiteAIO` accepts the same options. See [async operations](../guide/async.md) and [streaming reads](../guide/streaming.md).
+In addition to the shared options, the **development branch** accepts keyword-only `max_pending_operations=None` (a positive integer limits admissions) and `admission_timeout=None` (seconds to wait with a limit in place, `0` rejects immediately when full). Expired calls raise `AdmissionTimeoutError` before reaching SQLite. Connection setup is synchronous. [Async operations](../guide/async.md) · [Development examples](../guide/scale_options.md)
+
+### `get_admission_stats`
+
+**Development only, async client.** Call `db.get_admission_stats()` without `await` for a dictionary of settings, current `waiting` and `active` counts and cumulative `admitted`, `timed_out`, `cancelled_waiting` and `cancelled_active` counts.
 
 ---
 
@@ -79,6 +84,14 @@ db.get_many(model, keys, *, require_all=False, chunk_size=900)
 ```
 
 Pass a list or tuple of keys matching the single int, str or bytes primary key. Read chunks in one transaction and return a list in input order. Duplicate positions share an instance. Missing keys produce `None` or, with `require_all=True`, a `KeyError` for the first missing key. Strings match exactly. [Examples and constraints](../guide/read_options.md)
+
+### `stream_many`
+
+```python
+db.stream_many(model, keys, *, page_size=256, chunk_size=900, require_all=False)
+```
+
+**Development only.** Use `with` or `async with` and iterate on the opening thread or task. Pass a synchronous iterable matching a single `int`, `str` or `bytes` primary key. Read 1 to 1,024 keys per page in input order on one snapshot. `chunk_size` is a positive integer limiting keys per statement. Duplicates share a model within a page. Missing keys yield `None`. With `require_all=True`, `KeyError` precedes the first result of a page containing a missing key. Earlier pages remain delivered. [Examples](../guide/scale_options.md)
 
 ### `page_after`
 
@@ -176,9 +189,15 @@ def vacuum(self) -> None
 ```
 Runs the SQLite `VACUUM` command to optimize the database file size.
 
+### `get_storage_stats`
+
+**Development only.** `db.get_storage_stats()` (async client, `await db.get_storage_stats()`) returns a dictionary for the `main` database containing `page_size`, `page_count`, `freelist_count`, `logical_bytes`, `reusable_bytes`, `journal_mode` and file observations `database_bytes`, `wal_bytes`, `shm_bytes`, `filesystem_free_bytes`. This read-only estimate reports `None` for file values in memory or on individual lookup failure. Missing WAL and SHM files count as `0`. [Migration space](../guide/scale_options.md)
+
 ### `plan_migration`
 
 `db.plan_migration(Model, fill=None)` returns a plan without changing the database. Check `plan.blocked` for reasons to stop and `plan.has_destructive` for changes requiring permission. `plan.sql` omits Python copy operations and checks.
+
+**Development only.** `MigrationPlan.requires_rebuild` is `True` if the steps include `rebuild_table` or `rebuild_fts`.
 
 ### `migrate`
 

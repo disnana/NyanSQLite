@@ -6,7 +6,7 @@ Starting from NyanSQLite v1.1.0, the `NyanSQLiteAIO` class has been introduced t
 
 `NyanSQLiteAIO` offers the following features:
 
-1. **Event-loop-friendly execution**: It uses `asyncio.to_thread` internally so SQLite work runs off the event loop.
+1. The constructor opens the connection synchronously. Subsequent SQLite operations run in worker threads.
 2. Async locks coordinate access within one event loop.
 3. **Short read critical sections**: SQLite connection access stays protected, while Pydantic row parsing happens outside that lock whenever possible.
 
@@ -57,6 +57,8 @@ Await the RC2 methods [`select_as()`, `aggregate()`, `get_many()` and `page_afte
 
 ## Concurrency for a mixed read and write API
 
+The **development branch** adds [`max_pending_operations` and `admission_timeout`](./scale_options) to control slots per connection and wait time in seconds. With a limit, zero seconds raises `AdmissionTimeoutError` immediately when full. The application semaphore below also works in RC2.
+
 When many tasks share a connection, try a common admission limit for both reads and writes. Share the following object within one event loop. A limit of one is a starting point for measurement. Queuing work on a single connection can increase read latency even with available CPU.
 
 ```python
@@ -104,6 +106,9 @@ It provides almost the same API as `NyanSQLite` (synchronous version) but as asy
 - `await db.select_as(model, result_model, ...)` (RC2)
 - `await db.aggregate(model, field, ...)` (RC2)
 - `await db.get_many(model, keys, ...)` (RC2)
+- `async with db.stream_many(model, keys) as rows:` (development only)
+- `await db.get_storage_stats()` (development only)
+- `db.get_admission_stats()` (development only)
 - `await db.page_after(model, order_by=...)` (RC2)
 - `await db.search(model, query, ...)`
 - `await db.update(model, where, ...)`

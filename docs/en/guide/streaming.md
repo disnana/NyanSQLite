@@ -2,6 +2,8 @@
 
 **1.3.0rc2 (release candidate, 2026-12-13)** offers `stream_query()` for validated models and `stream_select()` for dictionaries of selected fields. Both yield one row at a time in integer primary key order without keeping a list of every match. Use a dedicated environment. Run `python -m pip install .` from the RC2 source directory before publication or `python -m pip install "nyansqlite==1.3.0rc2"` after publication on PyPI.
 
+For an externally supplied sequence of keys, the **development branch** adds [`stream_many()`](scale_options.md). The integer primary key requirement on this page applies to `stream_query()` and `stream_select()`.
+
 | Task | Method | What to expect |
 | --- | --- | --- |
 | Display 20 rows in a list | `query(..., order_by="id", limit=20)` | A list of models with explicit ordering and a row limit. |

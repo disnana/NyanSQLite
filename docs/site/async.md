@@ -6,7 +6,7 @@ NyanSQLite v1.1.0 から、`asyncio` を使用した非同期プログラミン�
 
 `NyanSQLiteAIO` は、以下の特徴を持っています：
 
-1. **イベントループを塞ぎにくい設計**: 内部で `asyncio.to_thread` を使用し、SQLite 操作をイベントループ外で進めます。
+1. 接続の初期化は同期処理です。接続後の SQLite 操作はワーカーで実行します。
 2. **接続の共有**　同じイベントループ内で非同期ロックを使って操作を調整します。
 3. **短い読み取りクリティカルセクション**: SQLite 接続へのアクセスは保護しつつ、Pydantic モデルへの変換はできるだけロック外で行います。
 
@@ -57,6 +57,8 @@ RC2 の [`select_as()`、`aggregate()`、`get_many()`、`page_after()`](./read_o
 
 ## 読み書きが混在する API の同時実行数
 
+**開発版**は [`max_pending_operations` と `admission_timeout`](./scale_options) で接続ごとの受付数と待機秒数を指定できます。上限設定時に `0` 秒を指定すると、満杯なら `AdmissionTimeoutError` が直ちに発生します。下のアプリ側セマフォは RC2 でも使えます。
+
 一つの接続を多数のタスクで共有する場合は、読み書きの両方が通る受付枠を試してください。次は同じイベントループ内のサービスで共有する例です。`limit=1` は測定の出発点です。CPU に余裕がある場合でも、接続を待つ処理が増えると読み取りの応答時間が長くなることがあります。
 
 ```python
@@ -104,6 +106,9 @@ async with db.stream_query(User, page_size=128) as rows:
 - `await db.select_as(model, result_model, ...)` (RC2)
 - `await db.aggregate(model, field, ...)` (RC2)
 - `await db.get_many(model, keys, ...)` (RC2)
+- `async with db.stream_many(model, keys) as rows:` (開発版)
+- `await db.get_storage_stats()` (開発版)
+- `db.get_admission_stats()` (開発版)
 - `await db.page_after(model, order_by=...)` (RC2)
 - `await db.search(model, query, ...)`
 - `await db.update(model, where, ...)`

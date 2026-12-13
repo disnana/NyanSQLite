@@ -28,6 +28,17 @@ NyanSQLiteは、Pydanticモデルをそのままデータベーススキーマ�
 | **複雑な型を透過的に処理** | dict や list を JSON で保存、自動で Python オブジェクトに戻す |
 | **パフォーマンス最適化** | WAL モード、バッチ処理による高速化 |
 
+### 開発版で追加した機能
+
+[実行例と使い分け](docs/ja/guide/scale_options.md)は開発ブランチ専用です。公開済みの `1.3.0rc2` には含まれません。
+
+| 用途 | API と設定 |
+| --- | --- |
+| 大量のキーを入力順に処理 | `stream_many(Model, keys, page_size=256, chunk_size=900, require_all=False)` を `with` または `async with` で開く |
+| 短いロック競合を待つ | 同期・非同期の `busy_timeout_ms=None` はドライバー既定。`0` で待機を無効化 |
+| 非同期 API の混雑を制御 | `max_pending_operations` と `admission_timeout`（秒）を設定。満杯時に `0` 秒で即時拒否。`AdmissionTimeoutError` を処理し `get_admission_stats()` で監視 |
+| 移行前に容量を確認 | `get_storage_stats()` と `plan_migration(Model).requires_rebuild` で再構築時の空きを検討 |
+
 ### 1.3.0rc2 の変更点（リリース候補、2026-12-13）
 
 安定版 1.2.1 からの変更点をまとめました。
@@ -244,7 +255,7 @@ db.close()
 
 #### 非同期サポート (`asyncio`)
 
-`NyanSQLiteAIO` クラスを使用することで、非同期プログラミング（`asyncio`）をサポートします。内部的には `asyncio.to_thread` を活用し、SQLite へのアクセスは安全に直列化しつつ、行の変換処理はできるだけロック外で進めます。
+`NyanSQLiteAIO` クラスを使用することで、非同期プログラミング（`asyncio`）をサポートします。接続の初期化は同期処理です。その後の SQLite 操作はワーカーで直列に実行し、行の変換はできるだけ接続ロックの外で行います。
 
 ```python
 import asyncio
@@ -442,6 +453,17 @@ NyanSQLite is a type-safe, high-performance SQLite wrapper that transforms Pydan
 | **Complex Types** | Transparent handling of dict, list, and custom types |
 | **Performance Optimized** | WAL mode, batch inserts, parameterized queries |
 
+### Development branch additions
+
+These [examples and selection criteria](docs/en/guide/scale_options.md) require the development checkout. The published `1.3.0rc2` package predates these APIs.
+
+| Task | API and options |
+| --- | --- |
+| Process a large key list in input order | Open `stream_many(Model, keys, page_size=256, chunk_size=900, require_all=False)` with `with` or `async with` |
+| Wait for brief lock contention | Both clients preserve the driver default with `busy_timeout_ms=None`. Zero disables waiting. |
+| Limit admissions to a busy async API | Set `max_pending_operations` and `admission_timeout` in seconds. Zero rejects immediately when full. Handle `AdmissionTimeoutError` and monitor `get_admission_stats()`. |
+| Check space before migration | Use `get_storage_stats()` and `plan_migration(Model).requires_rebuild` to budget for rebuilds. |
+
 ### Changes since 1.2.1 in 1.3.0rc2 (release candidate, 2026-12-13)
 
 | Task or change | API or option | What to choose or check |
@@ -589,7 +611,7 @@ The sync client serializes connection access with `threading.RLock`. Consume eac
 
 #### Asynchronous Support (`asyncio`)
 
-NyanSQLite provides `asyncio` support via the `NyanSQLiteAIO` class. It uses `asyncio.to_thread` internally, keeps SQLite access serialized for safety, and moves row parsing outside that critical section whenever possible.
+NyanSQLite provides `asyncio` support via the `NyanSQLiteAIO` class. The constructor opens the connection synchronously. Subsequent SQLite operations run serially in worker threads, with row parsing outside the connection lock whenever possible.
 
 ```python
 import asyncio

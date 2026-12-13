@@ -15,6 +15,7 @@ A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly
   - [Async Support](./async)
   - [Lists, aggregates and pagination](./read_options)
   - [Streaming Reads](./streaming)
+  - [Large reads, admission and space (dev)](./scale_options)
   - [Transactions](./transactions)
   - [Error Handling](./error_handling)
   - [Best Practices](./best_practices)
@@ -119,6 +120,7 @@ For more detailed information, please refer to the following guides:
 - **[Async Support](./async)**: Using NyanSQLite in asynchronous environments.
 - **[Lists, aggregates and pagination](./read_options)** — Validate summaries, aggregate amounts, batch records and request a following page.
 - **[Streaming Reads](./streaming)** — Iterate over models or selected fields in 1.3.0rc2 (release candidate).
+- **[Large reads, admission and space (dev)](./scale_options)** — Stream keys, tune waits under load and check free space before a migration.
 - **[Transactions](./transactions)**: Ensuring data integrity and optimizing bulk writes.
 - **[Error Handling](./error_handling)**: Handling exceptions and troubleshooting.
 - **[Best Practices](./best_practices)**: Recommended patterns for production use.

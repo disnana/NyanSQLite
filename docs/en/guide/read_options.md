@@ -84,6 +84,8 @@ Use an `int` or `float` column, including nullable columns. Booleans, dates, str
 
 ## Preserve key order and missing positions
 
+On the **development branch**, [`stream_many()`](scale_options.md) can consume a key generator without building complete input and output lists.
+
 Pass a list or tuple of keys matching the model's single primary key to `get_many()`. Supported types are `int`, `str` and `bytes`. Booleans are rejected. Integers must fit in signed 64 bits. String keys use exact `COLLATE BINARY` matching. Empty input returns `[]`. A missing position holds `None` by default. Set `require_all=True` to raise `KeyError` for the first missing key in input order. Duplicate positions share one model instance. Use `model_copy(deep=True)` if you need independent edits.
 
 The client deduplicates keys and reads chunks in one transaction. `chunk_size` is a positive integer, defaults to 900 and is capped by the connection's parameter limit. The complete result stays in memory. If you also need a shop filter, use `query(Invoice, shop="a", id__in=[1, 3])` and specify the ordering separately.

@@ -6,7 +6,13 @@ outline: [2, 3]
 
 ## Unreleased
 
-- Documented [writer contention and retry boundaries](./transactions), [async admission limits](./async) and [index selection for per-tenant exports](./streaming). Library defaults are unchanged.
+[Development branch additions](./scale_options) after `1.3.0rc2`. Existing calls keep their defaults.
+
+- Both clients support `stream_many()` over a synchronous iterable. Set `page_size=256` and `chunk_size=900` independently. Results share a snapshot and preserve key order, duplicates and missing values. With `require_all=True`, a missing key raises `KeyError` before that page is delivered. Earlier output remains.
+- Set `busy_timeout_ms` on either client at connection time. `None` keeps the driver default, `0` disables SQLite lock waiting and the maximum is `2**31 - 1`. Async client construction is synchronous.
+- `NyanSQLiteAIO` accepts `max_pending_operations` and `admission_timeout` in seconds. Admission is unlimited by default. With a limit, `0` seconds rejects immediately when full. Handle `AdmissionTimeoutError` before SQLite execution and inspect `get_admission_stats()` without `await`. Cancellation keeps a slot until in-flight SQLite work ends.
+- Inspect the main database with `get_storage_stats()` and check `MigrationPlan.requires_rebuild` for table or FTS rebuilds. File sizes and free space are estimates. Review blocked and destructive changes separately.
+- Documented [writer contention and retry boundaries](./transactions), [async admission limits](./async) and [index selection for per-tenant exports](./streaming).
 
 ## [1.3.0rc2] - 2026-12-13
 

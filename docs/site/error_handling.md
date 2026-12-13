@@ -89,6 +89,8 @@ RC2 は `fill` で表を再構築するとき、整数主キーの最小値や�
 
 ## スキーマの移行
 
+**開発版**では [`get_storage_stats()` と `plan.requires_rebuild`](./scale_options) で、テーブルや全文検索索引の再構築前に空き容量を確認できます。WAL やバックアップ先の空きも確認してください。
+
 モデルを変更したら、`register()` の前に `migrate()` で既存テーブルを合わせます。
 
 ```python

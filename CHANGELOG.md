@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-- Documented [writer contention and retry boundaries](docs/en/guide/transactions.md), [async admission limits](docs/en/guide/async.md) and [index selection for per-tenant exports](docs/en/guide/streaming.md). Library defaults are unchanged.
+[Development branch additions](docs/en/guide/scale_options.md) after `1.3.0rc2`. Existing calls keep their defaults.
+
+- Both clients support `stream_many()` over a synchronous iterable. Set `page_size=256` and `chunk_size=900` independently. Results share a snapshot and preserve key order, duplicates and missing values. With `require_all=True`, a missing key raises `KeyError` before that page is delivered. Earlier output remains.
+- Set `busy_timeout_ms` on either client at connection time. `None` keeps the driver default, `0` disables SQLite lock waiting and the maximum is `2**31 - 1`. Async client construction is synchronous.
+- `NyanSQLiteAIO` accepts `max_pending_operations` and `admission_timeout` in seconds. Admission is unlimited by default. With a limit, `0` seconds rejects immediately when full. Handle `AdmissionTimeoutError` before SQLite execution and inspect `get_admission_stats()` without `await`. Cancellation keeps a slot until in-flight SQLite work ends.
+- Inspect the main database with `get_storage_stats()` and check `MigrationPlan.requires_rebuild` for table or FTS rebuilds. File sizes and free space are estimates. Review blocked and destructive changes separately.
+- Documented [writer contention and retry boundaries](docs/en/guide/transactions.md), [async admission limits](docs/en/guide/async.md) and [index selection for per-tenant exports](docs/en/guide/streaming.md).
 
 ## [1.3.0rc2] - 2026-12-13
 
@@ -234,7 +240,13 @@ Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[a
 
 ## 未リリース
 
-- [複数プロセスの書き込み](docs/ja/guide/transactions.md)で待機時間と再試行条件を説明し、[非同期の受付制限](docs/ja/guide/async.md)と[店舗別の索引選択](docs/ja/guide/streaming.md)に実装例を追加しました。ライブラリの既定設定は維持しています。
+`1.3.0rc2` 公開後の[開発版の追加機能](docs/ja/guide/scale_options.md)です。既存の呼び出しの既定値は維持しています。
+
+- 同期・非同期の `stream_many()` で同期イテラブルを受け取り、`page_size=256` と `chunk_size=900` を個別に調整できます。同じスナップショットから入力順・重複・欠損を保って読みます。`require_all=True` は欠損ページの先頭を返す前に `KeyError` になります。前のページの出力は残ります。
+- 両クライアントで接続時に `busy_timeout_ms` を設定できます。`None` はドライバー既定、`0` はロック待ちなし、最大 `2**31 - 1` です。非同期版も接続の初期化は同期処理です。
+- `NyanSQLiteAIO` に `max_pending_operations` と `admission_timeout`（秒）を追加しました。受付数は既定で無制限です。上限設定時に `0` 秒を指定すると満杯時に即時拒否します。SQLite 実行前の `AdmissionTimeoutError` を処理し、`get_admission_stats()` を `await` なしで参照できます。キャンセル時も実行中の SQLite 処理が終わるまで枠を保持します。
+- `get_storage_stats()` で主データベースの容量を概算し、`MigrationPlan.requires_rebuild` でテーブル・全文検索索引の再構築の有無を確認できます。停止理由と破壊的変更の有無も別に確認します。
+- [複数プロセスの書き込み](docs/ja/guide/transactions.md)で待機時間と再試行条件を説明し、[非同期の受付制限](docs/ja/guide/async.md)と[店舗別の索引選択](docs/ja/guide/streaming.md)に実装例を追加しました。
 
 ## [1.3.0rc2] - 2026-12-13
 

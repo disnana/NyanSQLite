@@ -109,6 +109,8 @@ Open a separate connection in each worker after the process starts. Complete mig
 
 ### Choose a wait time per connection
 
+On the **development branch**, both clients accept [`busy_timeout_ms=250`](scale_options.md) at connection time. `None` preserves the driver default and `0` disables waiting. The async `admission_timeout` controls seconds spent waiting for a slot.
+
 In RC2, fresh connections typically start with a 0 ms busy timeout for APSW and 5,000 ms for the standard sqlite3 driver. Check the actual setting after opening each connection and adjust it before registering models. This example sets a 250 ms timeout for brief lock contention.
 
 ```python

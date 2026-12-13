@@ -12,6 +12,7 @@ NyanSQLite が公開する例外は次のとおりです。
 | `TableNameCollisionError` | 異なるモデルが同じテーブル名に対応した |
 | `SchemaMismatchError` | 既存テーブルと登録するモデルのスキーマが異なる |
 | `MigrationError` | 移行の実行条件やバックアップ先に問題がある |
+| `AdmissionTimeoutError` | [開発版の非同期受付](./scale_options)で待機期限を超えたか、満杯時に即時拒否された。`TimeoutError` も継承 |
 
 [ストリーミング](./streaming) で不正なページ指定、主キー型、列リストを使うと `QueryValidationError`、別スレッドや別タスクで反復すると `RuntimeError` になります。主キー定義と実テーブルの不一致は `SchemaMismatchError` です。[登録後の列変更](./error_handling) は参照時にバックエンドの例外になることがあります。
 

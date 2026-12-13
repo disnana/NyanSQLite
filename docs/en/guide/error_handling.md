@@ -89,6 +89,8 @@ The default `register()` raises `SchemaMismatchError` for conflicting index defi
 
 ## Schema migration
 
+On the **development branch**, use [`get_storage_stats()` and `plan.requires_rebuild`](scale_options.md) before rebuilding a table or FTS index. Budget separately for WAL growth and backups.
+
 After changing a model, bring the existing table in line with `migrate()` before `register()`.
 
 ```python

@@ -9,23 +9,30 @@ Complete documentation for the Pydantic-native NyanSQLite class.
 ## NyanSQLite
 
 ```python
-class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None)
+class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None)
 ```
 
 - `path` (str): Path to the database file. Defaults to an in-memory database (`:memory:`).
 - `wal` (bool): Whether to enable WAL (Write-Ahead Logging) mode. Defaults to `True`.
 - `strict_deserialization` controls malformed JSON and date handling. Set `True` to raise `ValueError`. The default `False` warns and returns the raw value. Subsequent [model validation](./validation) can still fail.
 - Set `statement_cache_size` to a nonnegative integer to choose the number of SQL statements to cache. Zero disables caching. `None` uses the backend default.
+- **Development only.** `busy_timeout_ms=None` preserves the driver default on connection. Set an integer from `0` to `2**31 - 1` for SQLite lock waits in milliseconds. Zero disables waiting. Booleans are invalid.
 
 ## NyanSQLiteAIO
 
 ```python
-class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None)
+class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None, *, max_pending_operations: Optional[int] = None, admission_timeout: Optional[float] = None)
 ```
 
-`NyanSQLiteAIO` accepts the same options. See [async operations](./async) and [streaming reads](./streaming).
+In addition to the shared options, the **development branch** accepts keyword-only `max_pending_operations=None` (a positive integer limits admissions) and `admission_timeout=None` (seconds to wait with a limit in place, `0` rejects immediately when full). Expired calls raise `AdmissionTimeoutError` before reaching SQLite. Connection setup is synchronous. [Async operations](./async) · [Development examples](./scale_options)
 
-The signatures below show the synchronous client. With the async client, await reads, writes and `close()`. Use `async with` for `stream_query()`, `stream_select()` and `atomic()`. Access `registered_models()` and `db.backend` directly.
+### `get_admission_stats`
+
+**Development only, async client.** Call `db.get_admission_stats()` without `await` for a dictionary of settings, current `waiting` and `active` counts and cumulative `admitted`, `timed_out`, `cancelled_waiting` and `cancelled_active` counts.
+
+---
+
+The signatures below show the synchronous client. With the async client, await reads, writes and `close()`. Use `async with` for `stream_many()`, `stream_query()`, `stream_select()` and `atomic()`. Access `registered_models()` and `db.backend` directly.
 
 The `db.backend` property returns the backend name (`"apsw"` or `"sqlite3"`). Manage transactions with [`atomic()`](./transactions).
 
@@ -150,6 +157,16 @@ Filter on a field sharing an option name with a positional mapping, as in `db.st
 - The first iteration checks the stored primary key definition. All pages share one snapshot. A zero `limit` skips the table read. Leave the block promptly, even on early exit. An enclosing `atomic()` transaction remains open.
 
 [Examples, validation errors and WAL considerations](./streaming)
+
+---
+
+### `stream_many`
+
+```python
+db.stream_many(model, keys, *, page_size=256, chunk_size=900, require_all=False)
+```
+
+**Development only.** Use `with` or `async with` and iterate on the opening thread or task. Pass a synchronous iterable matching a single `int`, `str` or `bytes` primary key. Read 1 to 1,024 keys per page in input order on one snapshot. `chunk_size` is a positive integer limiting keys per statement. Duplicates share a model within a page. Missing keys yield `None`. With `require_all=True`, `KeyError` precedes the first result of a page containing a missing key. Earlier pages remain delivered. [Examples](./scale_options)
 
 ---
 
@@ -300,6 +317,16 @@ if db.exists(User, email="taro@example.com"):
 
 ## Maintenance
 
+### `get_storage_stats`
+
+```python
+def get_storage_stats() -> StorageStats
+```
+
+**Development only.** `db.get_storage_stats()` (async client, `await db.get_storage_stats()`) returns a dictionary for the `main` database containing `page_size`, `page_count`, `freelist_count`, `logical_bytes`, `reusable_bytes`, `journal_mode` and file observations `database_bytes`, `wal_bytes`, `shm_bytes`, `filesystem_free_bytes`. This read-only estimate reports `None` for file values in memory or on individual lookup failure. Missing WAL and SHM files count as `0`. [Migration space](./scale_options)
+
+---
+
 ### `plan_migration`
 
 ```python
@@ -307,6 +334,8 @@ def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] 
 ```
 
 `db.plan_migration(Model, fill=None)` returns a plan without changing the database. Check `plan.blocked` for reasons to stop and `plan.has_destructive` for changes requiring permission. `plan.sql` omits Python copy operations and checks.
+
+**Development only.** `MigrationPlan.requires_rebuild` is `True` if the steps include `rebuild_table` or `rebuild_fts`.
 
 ---
 

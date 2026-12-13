@@ -9,23 +9,30 @@ PydanticネイティブなSQLiteラッパー NyanSQLite クラスのドキュメ
 ## NyanSQLite
 
 ```python
-class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None)
+class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None)
 ```
 
 - `path` (str): データベースファイルのパス。デフォルトはメモリ内データベース (`:memory:`)。
 - `wal` (bool): WAL (Write-Ahead Logging) モードを有効にするかどうか。デフォルトは `True`。
 - `strict_deserialization` は不正な JSON・日時の復号失敗時に `True` で `ValueError` が発生し、既定の `False` では警告と元の値を返します。その後の [モデル検証](./validation) で例外になる場合もあります。
 - `statement_cache_size` には SQL 文のキャッシュ件数を0以上の整数で指定します。`0` で無効、`None` でバックエンドの既定値を使います。
+- **開発版**の `busy_timeout_ms=None` は接続時にドライバー既定を維持します。`0`〜`2**31 - 1` の整数で SQLite のロック待ちをミリ秒指定し、`0` で待機を無効化します。`bool` は無効です。
 
 ## NyanSQLiteAIO
 
 ```python
-class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None)
+class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None, *, max_pending_operations: Optional[int] = None, admission_timeout: Optional[float] = None)
 ```
 
-`NyanSQLiteAIO` は同じオプションを受け取ります。[非同期操作](./async) と [ストリームの使い分け](./streaming) を参照してください。
+共通オプションに加え、**開発版**はキーワード専用の `max_pending_operations=None`（正の整数で受付枠を制限）と `admission_timeout=None`（上限設定時の待機秒数、`0` で満杯時に即時拒否）を受け取ります。受付できない呼び出しは SQLite 実行前に `AdmissionTimeoutError` となります。接続の初期化は同期処理です。[非同期操作](./async)・[開発版の実行例](./scale_options)
 
-以下の署名は同期版です。非同期版では通常の読み書きと `close()` に `await` を付けます。`stream_query()`、`stream_select()`、`atomic()` は `async with` で開きます。`registered_models()` と `db.backend` はそのまま参照できます。
+### `get_admission_stats`
+
+**開発版・非同期クライアント専用**。`db.get_admission_stats()` は `await` なしで設定値、現在の `waiting`、`active` と累計の `admitted`、`timed_out`、`cancelled_waiting`、`cancelled_active` を辞書で返します。
+
+---
+
+以下の署名は同期版です。非同期版では通常の読み書きと `close()` に `await` を付けます。`stream_many()`、`stream_query()`、`stream_select()`、`atomic()` は `async with` で開きます。`registered_models()` と `db.backend` はそのまま参照できます。
 
 `db.backend` は使用中のバックエンド名（`"apsw"` または `"sqlite3"`）を返すプロパティです。トランザクションは [`atomic()`](./transactions) で管理します。
 
@@ -219,6 +226,16 @@ db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs
 - 最初の反復で主キー定義を確認し、全ページで同じスナップショットを保持します。`limit=0` では表を読みません。早期終了時もブロックを抜けて解放してください。`atomic()` 内では外側のトランザクションが続きます。
 
 [実行例・検証エラー・WAL の注意点](./streaming)
+
+---
+
+### `stream_many`
+
+```python
+db.stream_many(model, keys, *, page_size=256, chunk_size=900, require_all=False)
+```
+
+**開発版**。`with` または `async with` で開き、同じスレッドまたはタスクで消費します。同期イテラブルから単一主キー（`int`、`str`、`bytes`）を 1〜1,024 件ずつ取り出し、単一スナップショットから入力順にモデルを返します。`chunk_size` は SQL ごとのキー数を制限する正の整数です。重複は同じページでモデルを共有し、欠損は `None` です。`require_all=True` なら欠損ページの先頭を返す前に `KeyError` が発生します。前のページの出力は残ります。[実行例](./scale_options)
 
 ---
 
@@ -432,6 +449,16 @@ if db.exists(User, email="taro@example.com"):
 
 ## メンテナンス
 
+### `get_storage_stats`
+
+```python
+def get_storage_stats() -> StorageStats
+```
+
+**開発版**。`db.get_storage_stats()`（非同期版は `await db.get_storage_stats()`）は `main` DB の `page_size`、`page_count`、`freelist_count`、`logical_bytes`、`reusable_bytes`、`journal_mode` とファイル情報 `database_bytes`、`wal_bytes`、`shm_bytes`、`filesystem_free_bytes` を辞書で返します。読み取り専用の概算です。メモリ DB ではファイル情報は `None` です。ファイル情報の取得失敗は項目ごとに `None`、存在しない WAL・SHM は `0` です。[移行前の確認](./scale_options)
+
+---
+
 ### `plan_migration`
 
 ```python
@@ -439,6 +466,8 @@ def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] 
 ```
 
 `db.plan_migration(Model, fill=None)` はデータベースを変更せずに移行計画を返します。`plan.blocked` に停止理由、`plan.has_destructive` に許可が必要な変更の有無が入ります。`plan.sql` に Python でのコピーや検証は含まれません。
+
+**開発版**の `MigrationPlan.requires_rebuild` は手順に `rebuild_table` または `rebuild_fts` があれば `True` です。
 
 ---
 

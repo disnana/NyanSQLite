@@ -4,7 +4,7 @@ NyanSQLite currently provides async support through `NyanSQLiteAIO`.
 
 ## Current Behavior
 
-`NyanSQLiteAIO` uses `asyncio.to_thread()` to run SQLite work off the event loop.
+The constructor opens the connection synchronously. Subsequent SQLite operations run in worker threads.
 
 1. **Safe connection access**: Access to the SQLite connection itself is serialized to keep the connection consistent.
 2. **Exclusive writes**: Write operations such as `insert`, `update`, `delete`, and `atomic()` are protected by an async lock.
@@ -47,6 +47,8 @@ Await the RC2 methods [`select_as()`, `aggregate()`, `get_many()` and `page_afte
 `select()` copies the field list before its first wait once the coroutine starts executing. Creating a coroutine alone does not copy the list. A cancelled `register()` may already have finished in the worker. RC2 reflects that result in the registry. Check the enclosing transaction outcome, `db.registered_models()` and the table before retrying.
 
 ## Concurrency for a mixed read and write API
+
+The **development branch** adds [`max_pending_operations` and `admission_timeout`](scale_options.md) to control slots per connection and wait time in seconds. With a limit, zero seconds raises `AdmissionTimeoutError` immediately when full. The application semaphore below also works in RC2.
 
 When many tasks share a connection, try a common admission limit for both reads and writes. Share the following object within one event loop. A limit of one is a starting point for measurement. Queuing work on a single connection can increase read latency even with available CPU.
 
