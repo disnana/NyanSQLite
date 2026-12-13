@@ -14,7 +14,13 @@ from pydantic import BaseModel
 from . import _reads
 from ._admission import Admission, drain
 from ._connection import NyanConnection
-from ._insert import can_bind_fields_directly, insert_dumped_rows, insert_statement, model_insert_row
+from ._insert import (
+    can_bind_fields_directly,
+    direct_insert_rows,
+    insert_dumped_rows,
+    insert_statement,
+    model_insert_row,
+)
 from ._migrate import MigrationPlan, register_model, run_migration
 from ._model_sql import model_sql
 from ._projection import decode_projection, decode_small_row, is_identity_projection, projection_sql
@@ -629,17 +635,12 @@ class NyanSQLiteAIO:
         if any(type(o) is not model_type for o in objs):
             raise TypeError("insert_many() only accepts instances of the same model type.")
         meta = self._meta(model_type)
-        fields = meta.insert_fields
-        encoders = tuple(meta.encoders[field] for field in fields)
-
-        def rows():
-            for obj in objs:
-                yield tuple(encode(getattr(obj, field)) for field, encode in zip(fields, encoders))
 
         def bulk_insert():
             with meta.sql.transaction():
                 if can_bind_fields_directly(model_type, meta.hints):
-                    self._conn.executemany(meta.insert_sql, rows())
+                    rows = direct_insert_rows(meta.insert_fields, meta.encoders, objs)
+                    self._conn.executemany(meta.insert_sql, rows)
                 else:
                     insert_dumped_rows(self._conn, meta.table, meta.encoders, objs)
 

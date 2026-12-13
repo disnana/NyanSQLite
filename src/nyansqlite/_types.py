@@ -194,27 +194,36 @@ def serialize_value(value: Any, annotation: Any) -> Any:
     return value
 
 
+# Each call creates its own encoding state. Share the stdlib options and
+# preserve json.dumps' spacing, Unicode handling and default=str conversion.
+_encode_json = json.JSONEncoder(ensure_ascii=False, default=str).encode
+
+
 def compile_serializer(annotation: Any) -> Callable[[Any], Any]:
-    """Resolve a field's type once, retaining serialize_value's value rules."""
+    """Specialize ordinary values while preserving serialize_value for other inputs.
+
+    Assignment, model_construct and custom serializers can supply a value of a
+    different type. In particular, an int field can contain a bool or a date.
+    """
     base, _ = resolve_type(annotation)
-    json_field = get_origin(base) in (dict, list)
+    origin = get_origin(base)
 
-    def encode(value: Any) -> Any:
-        if value is None:
-            return None
-        if isinstance(value, str):
-            return value
-        if isinstance(value, int):
-            return int(value) if isinstance(value, bool) else value
-        if isinstance(value, float):
-            return value
-        if isinstance(value, (dict, list)) or json_field:
-            return json.dumps(value, ensure_ascii=False, default=str)
-        if isinstance(value, (datetime, date)):
-            return value.isoformat()
-        return value
+    if base is int or base is str or base is float or base is bytes:
+        def encode_scalar(value: Any) -> Any:
+            if type(value) is base or value is None:
+                return value
+            return serialize_value(value, annotation)
+        return encode_scalar
 
-    return encode
+    if base is bool:
+        return lambda value: int(value) if type(value) is bool else serialize_value(value, annotation)
+    if base is datetime or base is date:
+        return lambda value: value.isoformat() if type(value) is base else serialize_value(value, annotation)
+    if base is dict or base is list:
+        origin = base
+    if origin is dict or origin is list:
+        return lambda value: _encode_json(value) if type(value) is origin else serialize_value(value, annotation)
+    return lambda value: serialize_value(value, annotation)
 
 
 def deserialize_value(value: Any, annotation: Any, strict: bool = False) -> Any:
