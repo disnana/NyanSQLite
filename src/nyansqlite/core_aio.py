@@ -25,6 +25,7 @@ from ._schema import (
     model_to_fts5,
     model_to_table_name,
 )
+from ._storage import StorageStats, storage_stats
 from ._stream import page_reader, projected_reader, stream_filters, stream_rows_aio
 from ._types import compile_deserializer, compile_serializer, is_searchable, serialize_value, small_projection_decoder
 from ._update_validation import needs_row_validation, prepare_update, validated_values
@@ -491,6 +492,15 @@ class NyanSQLiteAIO:
                 # cancellation. A surrounding atomic() owns its own registry.
                 if committed:
                     registry[model] = metadata
+
+    async def get_storage_stats(self) -> StorageStats:
+        """Inspect main database pages and file sizes without a checkpoint.
+
+        main の利用ページ・再利用可能なページとファイル長を確認します。
+        Memory databases have no file metrics. File sizes and free bytes are
+        observations only. Use plan_migration() to check for rebuilds.
+        """
+        return await self._run_db_call(lambda: storage_stats(self._conn))
 
     async def plan_migration(
         self, model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None
