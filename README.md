@@ -28,6 +28,19 @@ NyanSQLiteは、Pydanticモデルをそのままデータベーススキーマ�
 | **複雑な型を透過的に処理** | dict や list を JSON で保存、自動で Python オブジェクトに戻す |
 | **パフォーマンス最適化** | WAL モード、バッチ処理による高速化 |
 
+### 1.3.0rc3 の変更点（リリース候補、未公開、2026-12-13）
+
+RC2 からの変更をまとめました。既定値は変わりません。[実行例と使い分け](docs/ja/guide/scale_options.md) · [変更履歴](CHANGELOG.md#更新履歴)
+
+| 用途 | API と設定 |
+| --- | --- |
+| 大量のキーを入力順に処理 | `stream_many(Model, keys, page_size=256, chunk_size=900, require_all=False)` を `with` または `async with` で開く |
+| 短いロック競合を待つ | 両クライアントの [`busy_timeout_ms`](docs/ja/guide/transactions.md) はミリ秒単位。`None` はドライバー既定、`0` は待機なし |
+| 非同期 API の混雑を制御 | `max_pending_operations` で受付枠、`admission_timeout` で待機秒数を指定。`0` 秒なら満杯時に即時拒否。`AdmissionTimeoutError` を処理し `get_admission_stats()` で監視 |
+| 移行前に容量を確認 | `get_storage_stats()` と `plan_migration(Model).requires_rebuild` で再構築時の空きを検討 |
+
+非同期版では、`atomic()` やストリームを開いたタスクがブロック内で `await db.close()` を呼ぶと `RuntimeError` になります。ブロックを抜けてから閉じてください。[受付制限とキャンセル](docs/ja/guide/async.md)
+
 ### 1.3.0rc2 の変更点（リリース候補、2026-12-13）
 
 安定版 1.2.1 からの変更点をまとめました。
@@ -48,7 +61,7 @@ NyanSQLiteは、Pydanticモデルをそのままデータベーススキーマ�
 | 例外処理 | [`NyanSQLiteError`](docs/ja/guide/exceptions.md) | `nyansqlite` から直接読み込み可能。従来の読み込みも有効。 |
 | 追加依存 | `[speed]`、`[dev]`、`[all]` | 本体が使わない `orjson` を除外。直接使うアプリは依存に明示。 |
 
-両ストリームには単一の整数主キーが必要です。少数の行や任意の並べ替えには従来の `query()` と `select()` が使えます。[変更履歴と移行時の注意](CHANGELOG.md#更新履歴)
+`stream_query()` と `stream_select()` には単一の整数主キーが必要です。少数の行や任意の並べ替えには従来の `query()` と `select()` が使えます。[変更履歴と移行時の注意](CHANGELOG.md#更新履歴)
 
 ### 📦 インストール
 
@@ -58,11 +71,11 @@ Python 3.9 以上で利用できます。新しい仮想環境で安定版をイ
 python -m pip install nyansqlite
 ```
 
-リリース候補 **1.3.0rc2** は別の仮想環境で試してください。公開前は RC2 のソース直下で `python -m pip install .` を実行します。PyPI 公開後は次の指定が使えます。
+未公開の **1.3.0rc3** を試すには、別の仮想環境を有効にし、RC3 のソース直下で実行します。
 
 ```bash
-python -m pip install "nyansqlite==1.3.0rc2"
-python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc2
+python -m pip install .
+python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc3
 ```
 
 ### ⚡ 5分クイックスタート
@@ -104,7 +117,7 @@ db.close()
 
 ### 型付きの記事一覧と集計
 
-RC2 では上の例の `db.close()` の直前に追加できます。タイトルだけを検証するため、本文の読み込みを省けます。
+RC2 以降ではクイックスタートの `db.close()` の直前に追加できます。ID とタイトルだけを検証し、本文の読み込みを省けます。
 
 ```python
 class Card(BaseModel):
@@ -123,7 +136,7 @@ assert items[1] is None and items[0] is items[2]
 
 ### 大量の行を読み取る
 
-1.3.0rc2 で上の例の `db.close()` の直前に追加してください。1回の走査では全ページが同じスナップショットを共有します。
+RC2 以降ではクイックスタートの `db.close()` の直前に次のコードを追加できます。1回の走査では全ページが同じスナップショットを共有します。
 
 ```python
 with db.stream_query(Article, author="neko", page_size=128) as rows:
@@ -135,11 +148,22 @@ with db.stream_select(Article, ["title"], desc=True, limit=10) as rows:
         print(row["title"])
 ```
 
+RC3 で外部から届いた ID を処理する場合は、同じ位置に次のコードを追加します。`stream_many()` は指定順に読み、重複した位置も返します。欠損した ID は `None` になります。
+
+```python
+keys = (key for key in (1, 9, 1))
+with db.stream_many(Article, keys, page_size=2) as rows:
+    for article in rows:
+        print(article.id if article is not None else None)  # 1, None, 1
+```
+
 走査が終わったら、速やかにブロックを抜けてください。`NyanSQLiteAIO` では `async with` と `async for` を使います。
 
 [同期・非同期の実行例と WAL の注意点](docs/ja/guide/streaming.md) · [API](docs/ja/api/nyansqlite.md) · [ベストプラクティス](docs/ja/guide/best_practices.md)
 
 ### ⚙️ コンストラクタオプション
+
+RC3 では下の引数に `busy_timeout_ms=250` を追加すると、短いロック競合を最大約 250 ミリ秒待てます。指定を省くとドライバーの既定値が使われます。
 
 ```python
 db = NyanSQLite(
@@ -244,7 +268,7 @@ db.close()
 
 #### 非同期サポート (`asyncio`)
 
-`NyanSQLiteAIO` クラスを使用することで、非同期プログラミング（`asyncio`）をサポートします。内部的には `asyncio.to_thread` を活用し、SQLite へのアクセスは安全に直列化しつつ、行の変換処理はできるだけロック外で進めます。
+`NyanSQLiteAIO` クラスを使用することで、非同期プログラミング（`asyncio`）をサポートします。接続の初期化は同期処理です。その後の SQLite 操作はワーカーで直列に実行し、行の変換はできるだけ接続ロックの外で行います。
 
 ```python
 import asyncio
@@ -442,6 +466,19 @@ NyanSQLite is a type-safe, high-performance SQLite wrapper that transforms Pydan
 | **Complex Types** | Transparent handling of dict, list, and custom types |
 | **Performance Optimized** | WAL mode, batch inserts, parameterized queries |
 
+### Changes since RC2 in 1.3.0rc3 (unreleased candidate, 2026-12-13)
+
+Existing settings keep their defaults. See the [examples and selection guide](docs/en/guide/scale_options.md) and [changelog](CHANGELOG.md).
+
+| Task | API and options |
+| --- | --- |
+| Process a large key list in input order | Open `stream_many(Model, keys, page_size=256, chunk_size=900, require_all=False)` with `with` or `async with` |
+| Wait for brief lock contention | Both clients take [`busy_timeout_ms`](docs/en/guide/transactions.md) in milliseconds. `None` keeps the driver default. Zero disables waiting. |
+| Limit admissions to a busy async API | Set the slot limit with `max_pending_operations` and the wait in seconds with `admission_timeout`. Zero rejects immediately when full. Handle `AdmissionTimeoutError` and monitor `get_admission_stats()`. |
+| Check space before migration | Use `get_storage_stats()` and `plan_migration(Model).requires_rebuild` to budget for rebuilds. |
+
+With the async client, leave `atomic()` and streaming blocks before calling `await db.close()`. Calling it from the owning task inside the block raises `RuntimeError`. See [admission limits and cancellation](docs/en/guide/async.md).
+
 ### Changes since 1.2.1 in 1.3.0rc2 (release candidate, 2026-12-13)
 
 | Task or change | API or option | What to choose or check |
@@ -460,7 +497,7 @@ NyanSQLite is a type-safe, high-performance SQLite wrapper that transforms Pydan
 | Handle library errors | [`NyanSQLiteError`](docs/en/guide/exceptions.md) | Import directly from `nyansqlite`. The old import still works. |
 | Optional dependencies | `[speed]`, `[dev]`, `[all]` | Removed unused `orjson`. Declare it yourself if your application imports it. |
 
-Both streams require a single integer primary key. Use `query()` or `select()` for short lists or custom ordering. See the [changelog and upgrade notes](CHANGELOG.md).
+`stream_query()` and `stream_select()` require a single integer primary key. Use `query()` or `select()` for short lists or custom ordering. See the [changelog and upgrade notes](CHANGELOG.md).
 
 ### 📦 Installation
 
@@ -470,11 +507,11 @@ Use Python 3.9 or later. In a fresh virtual environment, the following command i
 python -m pip install nyansqlite
 ```
 
-Try the **1.3.0rc2 release candidate** in a separate environment. Before publication, run `python -m pip install .` from the RC2 source directory. Use the following version pin once available on PyPI.
+To try the **unreleased 1.3.0rc3 candidate**, activate a separate virtual environment and run these commands from the RC3 source directory.
 
 ```bash
-python -m pip install "nyansqlite==1.3.0rc2"
-python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc2
+python -m pip install .
+python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc3
 ```
 
 ### ⚡ Quick Start
@@ -506,7 +543,7 @@ db.close()
 
 ### Typed cards and aggregates
 
-With RC2, add this before `db.close()` in the quick start. The result model validates only the fields used by a card.
+With RC2 or later, add this before `db.close()` in the quick start. The result model validates only the fields used by a card.
 
 ```python
 class Card(BaseModel):
@@ -525,7 +562,7 @@ assert items[1] is None and items[0] is items[2]
 
 ### Stream large result sets
 
-In 1.3.0rc2, insert these calls before `db.close()` in the quick start. Each stream reads one snapshot.
+With RC2 or later, insert these calls before `db.close()` in the quick start. Each stream reads one snapshot.
 
 ```python
 with db.stream_query(Post, author="neko", page_size=128) as rows:
@@ -535,6 +572,15 @@ with db.stream_query(Post, author="neko", page_size=128) as rows:
 with db.stream_select(Post, ["title"], desc=True, limit=10) as rows:
     for row in rows:
         print(row["title"])
+```
+
+In RC3, insert the following example at the same point to read IDs in request order. `stream_many()` preserves duplicate positions and returns `None` for each missing ID.
+
+```python
+keys = (key for key in (1, 9, 1))
+with db.stream_many(Post, keys, page_size=2) as rows:
+    for post in rows:
+        print(post.id if post is not None else None)  # 1, None, 1
 ```
 
 Leave the block promptly to release the read. With `NyanSQLiteAIO`, use `async with` and `async for`.
@@ -559,11 +605,15 @@ Leave the block promptly to release the read. With `NyanSQLiteAIO`, use `async w
 - `select_as(model, result_model, ...)` – Validate a typed summary
 - `aggregate(model, field, ...)` – Compute numeric statistics
 - `get_many(model, keys, ...)` – Fetch models in primary key input order
+- `stream_many(model, keys, ...)` – Read keys from an iterable in pages (RC3)
+- `get_storage_stats()` – Inspect main database pages, files and available space (RC3)
 - `page_after(model, order_by=..., ...)` – Continue from a tuple of stored values
 - `vacuum()` – Optimize database file
 - `close()` – Close connection
 
 **Constructor Options:**
+
+In RC3, add `busy_timeout_ms=250` to the arguments below to wait up to about 250 ms for brief lock conflicts. Omit it to keep the driver default.
 
 ```python
 db = NyanSQLite(
@@ -589,7 +639,7 @@ The sync client serializes connection access with `threading.RLock`. Consume eac
 
 #### Asynchronous Support (`asyncio`)
 
-NyanSQLite provides `asyncio` support via the `NyanSQLiteAIO` class. It uses `asyncio.to_thread` internally, keeps SQLite access serialized for safety, and moves row parsing outside that critical section whenever possible.
+NyanSQLite provides `asyncio` support via the `NyanSQLiteAIO` class. The constructor opens the connection synchronously. Subsequent SQLite operations run serially in worker threads, with row parsing outside the connection lock whenever possible.
 
 ```python
 import asyncio

@@ -1,12 +1,13 @@
 # Lists, aggregates, key lookups and pagination
 
-Both clients in the **1.3.0rc2** release candidate support these reads. The examples use invoices to show how column selection, validation and snapshot lifetime affect the result. On stable 1.2.1, use the existing `select()`, `query()` and `count()` methods.
+Both clients in the **1.3.0rc3** release candidate support these reads. The examples use invoices to show how column selection, validation and snapshot lifetime affect the result. On stable 1.2.1, use the existing `select()`, `query()` and `count()` methods.
 
 | Task | API | What to check |
 | --- | --- | --- |
 | Skip large fields and validate a summary | `select_as()` | Validates the result model. Use `query()` for full source model validation. |
 | Count, sum, minimum and maximum of a numeric field | `aggregate()` | Ignores NULL. Use `count()` to count all matching rows. |
 | Look up records in the order of an external list | `get_many()` | Retains input order and duplicates. Uses only the primary key. |
+| Process many IDs in request order | [`stream_many()`](scale_options.md) (RC3) | Read a synchronous iterable in pages. Missing keys yield `None` by default. |
 | Show the next page, including tied timestamps | `page_after()` | End the ordering with an integer primary key to break ties. |
 | Validate or export every row from one snapshot | `stream_query()` or `stream_select()` | Holds the connection. Wait for user input outside the block. |
 
@@ -83,6 +84,8 @@ with NyanSQLite() as db:
 Use an `int` or `float` column, including nullable columns. Booleans, dates, strings and JSON are unsupported. An integer sum outside SQLite's signed 64-bit range raises a backend error. Floating-point sums are approximate. Unexpected storage types raise `SchemaMismatchError`. The operation skips per-row model validation. If a model validator adjusts the amount, use `stream_query()` and add the validated values in Python.
 
 ## Preserve key order and missing positions
+
+In **RC3**, [`stream_many()`](scale_options.md) can consume a key generator without building complete input and output lists.
 
 Pass a list or tuple of keys matching the model's single primary key to `get_many()`. Supported types are `int`, `str` and `bytes`. Booleans are rejected. Integers must fit in signed 64 bits. String keys use exact `COLLATE BINARY` matching. Empty input returns `[]`. A missing position holds `None` by default. Set `require_all=True` to raise `KeyError` for the first missing key in input order. Duplicate positions share one model instance. Use `model_copy(deep=True)` if you need independent edits.
 

@@ -84,6 +84,11 @@ class MigrationPlan:
         return not self.steps and not self.blocked
 
     @property
+    def requires_rebuild(self) -> bool:
+        """Whether the planned steps rebuild a table or FTS index. Check blocked separately."""
+        return any(step.kind in ("rebuild_table", "rebuild_fts") for step in self.steps)
+
+    @property
     def has_destructive(self) -> bool:
         return any(step.destructive for step in self.steps)
 

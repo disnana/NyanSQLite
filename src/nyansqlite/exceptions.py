@@ -35,3 +35,7 @@ class MigrationError(NyanSQLiteError):
 class QueryValidationError(NyanSQLiteError):
     """未対応のフィルタ式や負の limit など、クエリの指定が不正な場合の例外です。"""
     pass
+
+
+class AdmissionTimeoutError(NyanSQLiteError, TimeoutError):
+    """The async operation timed out before admission. No SQLite call was submitted."""

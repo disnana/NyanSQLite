@@ -1,6 +1,8 @@
 # 大量の行を一つのスナップショットから読む
 
-**1.3.0rc2（リリース候補、2026-12-13）** では、`stream_query()` で検証済みモデル、`stream_select()` で指定列の辞書を1件ずつ受け取れます。いずれも全件のリストを保持せずに、整数主キーの順に読みます。試す場合は専用の仮想環境で、公開前は RC2 ソース直下から `python -m pip install .`、PyPI 公開後は `python -m pip install "nyansqlite==1.3.0rc2"` を実行してください。
+**1.3.0rc3（未公開のリリース候補、2026-12-13）** では、`stream_query()` で検証済みモデル、`stream_select()` で指定列の辞書を1件ずつ受け取れます。いずれも全件のリストを保持せずに、整数主キーの順に読みます。試す場合は専用の仮想環境を有効にし、RC3 のソース直下から `python -m pip install .` を実行してください。
+
+外部のキー列に沿って読みたい場合は RC3 で追加した [`stream_many()`](scale_options.md) を使います。このページの整数主キー制約は `stream_query()` と `stream_select()` に適用されます。
 
 | 目的 | 使うメソッド | 判断の目安 |
 | --- | --- | --- |
@@ -130,6 +132,36 @@ with NyanSQLite() as db:
 ページを小さくすると、幅の広い行を一度に保持する量が減り、SQL の実行回数は増えます。`list(rows)` や全件を蓄積する出力先を使うと、消費メモリは件数に応じて増えます。ページサイズでバイト数やトランザクションの長さは制限できません。結果が1ページに収まる場合や行が大きい場合、リストで取得する場合と同等以上のピークメモリを使うことがあります。
 
 WAL モードでは別接続から書き込めますが、長時間の読み取りはチェックポイントの進行を妨げ、WAL ファイルが増える場合があります。他のジャーナル方式では書き込みのコミットが待たされる場合もあります。遅いネットワーク送信はブロックの外に移してください。ページ間で最新の変更が見えてよい場合は、`query(Item, id__gt=last_id, order_by="id", limit=128)` のようにページごとに読み取りを終え、最後に処理した ID を保存できます。この場合、全ページが同じ時点の結果である保証はありません。
+
+## 店舗別の出力に合う索引を選ぶ
+
+店舗ごとに主キー順で出力するなら、条件列と主キーを並べた `(tenant, id)` が候補です。次の例では時刻が前後しても ID 順で読みます。
+
+```python
+from nyansqlite import CompositeIndex, NyanSQLite
+from pydantic import BaseModel
+
+
+class Invoice(BaseModel):
+    __nyan_indexes__ = [CompositeIndex("tenant", "id")]
+    id: int
+    tenant: str
+    at_us: int
+    cents: int
+
+
+with NyanSQLite() as db:
+    db.register(Invoice)
+    db.insert_many([
+        Invoice(id=1, tenant="a", at_us=90, cents=500),
+        Invoice(id=2, tenant="b", at_us=20, cents=600),
+        Invoice(id=3, tenant="a", at_us=10, cents=700),
+    ])
+    with db.stream_select(Invoice, ["cents"], tenant="a", page_size=1) as rows:
+        assert [row["cents"] for row in rows] == [500, 700]
+```
+
+時刻順の一覧には [`page_after()`](read_options.md) と `(tenant, at_us, id)` が向きます。この索引だけで ID 順に出力すると、ページごとに並べ替えが発生することがあります。実際の店舗別件数に近いコピーで、先頭と続き（`id > ?`）の両方の [実行計画](https://sqlite.org/eqp.html) を確認してください。特定の店舗に行が集中する場合は、[統計の更新](https://sqlite.org/lang_analyze.html)だけで計画が変わることもあります。索引を増やす前に保存容量と書き込み時間も比較しましょう。
 
 ## 手元で読み取り時間を比較する
 
