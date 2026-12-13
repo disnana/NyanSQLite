@@ -4,15 +4,19 @@ outline: [2, 3]
 
 # CHANGELOG
 
-## Unreleased
+## [1.3.0rc3] - 2026-12-13
 
-[Development branch additions](./scale_options) after `1.3.0rc2`. Existing calls keep their defaults.
+**Unreleased candidate.** In a separate virtual environment, run `python -m pip install .` from the RC3 source directory. The [examples and selection guide](./scale_options) cover the additions since `1.3.0rc2`. Existing calls keep their default settings.
 
 - Both clients support `stream_many()` over a synchronous iterable. Set `page_size=256` and `chunk_size=900` independently. Results share a snapshot and preserve key order, duplicates and missing values. With `require_all=True`, a missing key raises `KeyError` before that page is delivered. Earlier output remains.
-- Set `busy_timeout_ms` on either client at connection time. `None` keeps the driver default, `0` disables SQLite lock waiting and the maximum is `2**31 - 1`. Async client construction is synchronous.
-- `NyanSQLiteAIO` accepts `max_pending_operations` and `admission_timeout` in seconds. Admission is unlimited by default. With a limit, `0` seconds rejects immediately when full. Handle `AdmissionTimeoutError` before SQLite execution and inspect `get_admission_stats()` without `await`. Cancellation keeps a slot until in-flight SQLite work ends.
+- Both clients apply `busy_timeout_ms` before setting the journal mode. `None` keeps the driver default, `0` disables SQLite lock waiting and the maximum is `2**31 - 1`. Async client construction is synchronous.
+- `NyanSQLiteAIO` accepts a slot limit (`max_pending_operations`) and a wait in seconds (`admission_timeout`). Admission is unlimited by default. With a limit, `0` seconds rejects immediately when full. Handle `AdmissionTimeoutError` before SQLite execution and inspect `get_admission_stats()` without `await`. Cancellation keeps a slot until in-flight SQLite work ends.
 - Inspect the main database with `get_storage_stats()` and check `MigrationPlan.requires_rebuild` for table or FTS rebuilds. File sizes and free space are estimates. Review blocked and destructive changes separately.
 - Documented [writer contention and retry boundaries](./transactions), [async admission limits](./async) and [index selection for per-tenant exports](./streaming).
+
+**Upgrading from RC2.** Call `await db.close()` after leaving `atomic()` and streaming blocks. Calling it inside a block owned by the same task raises `RuntimeError`. Shutdown stops new admissions and waits for existing database operations, including queued calls with their original deadlines.
+
+---
 
 ## [1.3.0rc2] - 2026-12-13
 

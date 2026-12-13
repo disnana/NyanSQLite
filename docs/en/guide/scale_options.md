@@ -1,6 +1,6 @@
 # Large key lists, async admission and migration space
 
-**Development branch only.** The new APIs and options here are unavailable in the published `1.3.0rc2` package. In a dedicated virtual environment, run `python -m pip install .` from the development checkout. Each example runs independently.
+**New in 1.3.0rc3 (unreleased candidate).** Existing settings keep their RC2 defaults. Activate a separate virtual environment and run `python -m pip install .` from the RC3 source directory. Each example runs independently.
 
 | Task | Choose | What to tune |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ with NyanSQLite() as db:
             print(row.id if row is not None else None)  # 3, 1, 3, None
 ```
 
-- Supply a synchronous iterable of `int`, `str` or `bytes` keys matching the single primary key. Wrap even one string or byte sequence in `[key]`. Empty input yields no rows. The async client consumes keys on the calling task, so keep the generator free of blocking work.
+- Supply a synchronous iterable of `int`, `str` or `bytes` keys matching the single primary key. Integers must fit in signed 64 bits. A Boolean or a key of the wrong type raises `QueryValidationError`. Wrap even one string or byte sequence in `[key]`. Empty input yields no rows. The async client consumes keys on the calling task, so keep the generator free of blocking work.
 - `page_size=256` takes an integer from 1 to 1,024. Each page uses `get_many()`. `chunk_size=900` takes a positive integer and SQLite's variable limit also applies. Both reject `bool`. Row sizes and any results retained by the caller can still increase memory use.
 - Duplicate keys retain their positions. They share one model within a page and may return separate instances on different pages. Missing keys yield `None` by default. With `require_all=True`, the first missing key raises `KeyError` before any row from that page is delivered. Output from earlier pages remains.
 - All pages share the snapshot established by the first read. Iterate on the opening thread or task and leave the context promptly after `break`. A long read occupies the connection and can delay WAL reuse.
@@ -72,16 +72,18 @@ async def main():
 asyncio.run(main())
 ```
 
+One task prints `Busy`. Once both finish, `timed_out` is `1` and both `waiting` and `active` are `0`.
+
 `max_pending_operations=None` is unlimited. Set a positive integer to admit waiting operations in arrival order. With a limit in place, `admission_timeout` accepts `None` for an indefinite wait, `0` for immediate rejection when full or a finite positive number of seconds. An expired call raises `AdmissionTimeoutError` before it reaches SQLite.
 
-- Admitted operations include those waiting for the connection or writer lock. SQL remains serialized on one connection even with more slots. Model conversion after a standalone read runs outside the slot.
+- The queue of tasks waiting for admission has no size limit. Admitted operations include those waiting for the connection or writer lock. SQL remains serialized on one connection even with more slots. Model conversion after a standalone read runs outside the slot.
 - An `atomic()` block or stream holds one slot until exit. Nested calls on the same task reuse it. Waiting for a child task that needs the same connection inside the block can deadlock.
-- On cancellation, a running SQLite worker finishes before the slot is released. Check the stored outcome before repeating a write. `close()` stops new admissions and waits for existing work to finish.
+- On cancellation, a running SQLite worker finishes before the slot is released. Check the stored outcome before repeating a write. For [shutdown](async.md), call `await db.close()` outside `atomic()` and streaming blocks.
 - Call `db.get_admission_stats()` without `await`. It returns the configured settings, current `waiting` and `active` counts, and cumulative totals for `admitted`, `timed_out` (including immediate rejection), `cancelled_waiting` and `cancelled_active`.
 
 ## Wait for SQLite locks and check migration space
 
-`busy_timeout_ms=None` preserves the driver default. Use `0` to disable waiting. The maximum is `2**31 - 1` and `bool` is invalid. The setting applies when the connection opens. Even `NyanSQLiteAIO` initializes its connection synchronously. Set a separate end-to-end deadline covering admission, SQL execution and decoding. Some conflicts can fail immediately. Review the [conditions for retrying a transaction](transactions.md).
+`busy_timeout_ms=None` preserves the driver default. Use `0` to disable waiting. The maximum is `2**31 - 1` and `bool` is invalid. The timeout takes effect before journal mode setup. Even `NyanSQLiteAIO` initializes its connection synchronously. Set a separate end-to-end deadline covering admission, SQL execution and decoding. Some conflicts can fail immediately. Review the [conditions for retrying a transaction](transactions.md).
 
 ```python
 from pathlib import Path
@@ -98,14 +100,14 @@ class Item(BaseModel):
 with TemporaryDirectory() as directory:
     path = str(Path(directory) / "items.db")
     with NyanSQLite(path, busy_timeout_ms=250) as db:
-        db.register(Item)
+        db.execute_raw("CREATE TABLE item (id INTEGER PRIMARY KEY, label TEXT)")
         plan = db.plan_migration(Item)
         stats = db.get_storage_stats()
-        print(plan.blocked, plan.has_destructive, plan.requires_rebuild)
+        print(plan.blocked, plan.has_destructive, plan.requires_rebuild)  # () True True
         print(stats["logical_bytes"], stats["wal_bytes"], stats["filesystem_free_bytes"])
 ```
 
-This example checks an unchanged model, so no rebuild is needed. For an actual migration, open the target file and call `plan_migration()` with the proposed model before registering it. The async calls are `await db.plan_migration(Item)` and `await db.get_storage_stats()`. Both diagnostics are read-only. Storage figures cover `main` only and exclude databases added with `ATTACH`.
+The example creates an old table in a temporary file and compares it with a model that omits `label`. Dropping the column would require a rebuild and permission for destructive changes. The example only inspects the plan, so `label` remains intact. For an actual migration, open a copy of the database and call `plan_migration()` with the proposed model before registering it. The async calls are `await db.plan_migration(Item)` and `await db.get_storage_stats()`. Both diagnostics are read-only. Storage figures cover `main` only and exclude databases added with `ATTACH`.
 
 | `get_storage_stats()` key | Meaning |
 | --- | --- |

@@ -33,4 +33,4 @@ __all__ = [
     "MigrationPlan",
     "MigrationStep",
 ]
-__version__ = "1.3.0rc2"
+__version__ = "1.3.0rc3"

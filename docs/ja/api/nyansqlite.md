@@ -15,15 +15,15 @@ class NyanSQLite:
 - `wal` (bool): WAL (Write-Ahead Logging) モードを有効にするかどうか。デフォルトは `True`。
 - `strict_deserialization` は不正な JSON・日時の復号失敗時に `True` で `ValueError` が発生し、既定の `False` では警告と元の値を返します。その後の [モデル検証](../guide/validation.md) で例外になる場合もあります。
 - `statement_cache_size` には SQL 文のキャッシュ件数を0以上の整数で指定します。`0` で無効、`None` でバックエンドの既定値を使います。
-- **開発版**の `busy_timeout_ms=None` は接続時にドライバー既定を維持します。`0`〜`2**31 - 1` の整数で SQLite のロック待ちをミリ秒指定し、`0` で待機を無効化します。`bool` は無効です。
+- **RC3**の `busy_timeout_ms=None` は接続時にドライバー既定を維持します。`0`〜`2**31 - 1` の整数で SQLite のロック待ちをミリ秒指定し、`0` で待機を無効化します。`bool` は無効です。
 
 ### `NyanSQLiteAIO`
 
-共通オプションに加え、**開発版**はキーワード専用の `max_pending_operations=None`（正の整数で受付枠を制限）と `admission_timeout=None`（上限設定時の待機秒数、`0` で満杯時に即時拒否）を受け取ります。受付できない呼び出しは SQLite 実行前に `AdmissionTimeoutError` となります。接続の初期化は同期処理です。[非同期操作](../guide/async.md)・[開発版の実行例](../guide/scale_options.md)
+**RC3** では共通オプションに加え、キーワード専用の `max_pending_operations=None`（正の整数で受付枠を制限）と `admission_timeout=None`（上限設定時の待機秒数、`0` で満杯時に即時拒否）を受け取ります。値が不正な場合や、枠数を省いて待機秒数を指定した場合は `ValueError` になります。満杯時の即時拒否と受付期限切れは SQLite 実行前に `AdmissionTimeoutError` となります。接続の初期化は同期処理です。[非同期操作](../guide/async.md)・[RC3 の実行例](../guide/scale_options.md)
 
 ### `get_admission_stats`
 
-**開発版・非同期クライアント専用**。`db.get_admission_stats()` は `await` なしで設定値、現在の `waiting`、`active` と累計の `admitted`、`timed_out`、`cancelled_waiting`、`cancelled_active` を辞書で返します。
+**RC3・非同期クライアント専用**。`db.get_admission_stats()` は `await` なしで設定値、現在の `waiting`、`active` と累計の `admitted`、`timed_out`、`cancelled_waiting`、`cancelled_active` を辞書で返します。
 
 ---
 
@@ -33,9 +33,9 @@ class NyanSQLite:
 ```python
 def register(self, model: type[BaseModel], *, on_mismatch="error", allow_destructive=False, backup=None, fill=None) -> None
 ```
-Pydantic モデルを登録し、対応するテーブル、インデックス、FTS5 仮想テーブルを作成します。クラス名から表名を生成します。`__tablename__` で上書きできません。1.3.0rc2 では登録時の自動移行と索引作成を一括で確定し、所有を確認できない FTS5 用の表や定義が違う同名索引がある場合は停止します。
+Pydantic モデルを登録し、対応するテーブル、インデックス、FTS5 仮想テーブルを作成します。クラス名から表名を生成します。`__tablename__` で上書きできません。RC2 以降では登録時の自動移行と索引作成を一括で確定し、所有を確認できない FTS5 用の表や定義が違う同名索引がある場合は停止します。
 
-既定ではスキーマが異なると `SchemaMismatchError` になります。登録後に別接続で列を変更すると、1.3.0rc2 の生成 SQL は通常の列が消えていれば参照時にバックエンドの例外を返します。[再登録と移行手順](../guide/error_handling.md)
+既定ではスキーマが異なると `SchemaMismatchError` になります。登録後に別接続で列を変更すると、生成 SQL は通常の列が消えていれば参照時にバックエンドの例外を返します。[再登録と移行手順](../guide/error_handling.md)
 
 ### `insert`
 ```python
@@ -91,7 +91,7 @@ db.get_many(model, keys, *, require_all=False, chunk_size=900)
 db.stream_many(model, keys, *, page_size=256, chunk_size=900, require_all=False)
 ```
 
-**開発版**。`with` または `async with` で開き、同じスレッドまたはタスクで消費します。同期イテラブルから単一主キー（`int`、`str`、`bytes`）を 1〜1,024 件ずつ取り出し、単一スナップショットから入力順にモデルを返します。`chunk_size` は SQL ごとのキー数を制限する正の整数です。重複は同じページでモデルを共有し、欠損は `None` です。`require_all=True` なら欠損ページの先頭を返す前に `KeyError` が発生します。前のページの出力は残ります。[実行例](../guide/scale_options.md)
+**RC3**。`with` または `async with` で開き、同じスレッドまたはタスクで消費します。同期イテラブルから単一主キー（`int`、`str`、`bytes`）を 1〜1,024 件ずつ取り出し、単一スナップショットから入力順にモデルを返します。`chunk_size` は SQL ごとのキー数を制限する正の整数です。重複は同じページでモデルを共有し、欠損は `None` です。`require_all=True` なら欠損ページの先頭を返す前に `KeyError` が発生します。前のページの出力は残ります。[実行例](../guide/scale_options.md)
 
 ### `page_after`
 
@@ -107,7 +107,7 @@ NULL を許さない整数または文字列の列をリストかタプルで指
 db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-1.3.0rc2（リリース候補）では、`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
+`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
 
 オプションと同名の列には位置引数で辞書を渡します。例は `db.stream_query(Item, {"page_size": 1}, page_size=128)` です。同一の条件キーの重複や継続分を含む SQL 変数上限の超過は `QueryValidationError` になります。
 
@@ -123,7 +123,7 @@ db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs
 db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-1.3.0rc2（リリース候補）では、`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
+`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
 
 `fields` は重複のない空でない `list[str]` です。形式が不正な場合は `QueryValidationError`、未知の列は `FieldNotFoundError` になります。[同期・非同期の例](../guide/streaming.md)
 
@@ -191,13 +191,13 @@ def vacuum(self) -> None
 
 ### `get_storage_stats`
 
-**開発版**。`db.get_storage_stats()`（非同期版は `await db.get_storage_stats()`）は `main` DB の `page_size`、`page_count`、`freelist_count`、`logical_bytes`、`reusable_bytes`、`journal_mode` とファイル情報 `database_bytes`、`wal_bytes`、`shm_bytes`、`filesystem_free_bytes` を辞書で返します。読み取り専用の概算です。メモリ DB ではファイル情報は `None` です。ファイル情報の取得失敗は項目ごとに `None`、存在しない WAL・SHM は `0` です。[移行前の確認](../guide/scale_options.md)
+**RC3**。`db.get_storage_stats()`（非同期版は `await db.get_storage_stats()`）は `main` DB の `page_size`、`page_count`、`freelist_count`、`logical_bytes`、`reusable_bytes`、`journal_mode` とファイル情報 `database_bytes`、`wal_bytes`、`shm_bytes`、`filesystem_free_bytes` を辞書で返します。読み取り専用の概算です。メモリ DB ではファイル情報は `None` です。ファイル情報の取得失敗は項目ごとに `None`、存在しない WAL・SHM は `0` です。[移行前の確認](../guide/scale_options.md)
 
 ### `plan_migration`
 
 `db.plan_migration(Model, fill=None)` はデータベースを変更せずに移行計画を返します。`plan.blocked` に停止理由、`plan.has_destructive` に許可が必要な変更の有無が入ります。`plan.sql` に Python でのコピーや検証は含まれません。
 
-**開発版**の `MigrationPlan.requires_rebuild` は手順に `rebuild_table` または `rebuild_fts` があれば `True` です。
+**RC3**の `MigrationPlan.requires_rebuild` は手順に `rebuild_table` または `rebuild_fts` があれば `True` です。
 
 ### `migrate`
 
@@ -215,7 +215,7 @@ def vacuum(self) -> None
 ```python
 def close(self) -> None
 ```
-データベース接続を閉じます。
+データベース接続を閉じます。RC3 の非同期版では `atomic()` やストリームを抜けてから `await db.close()` を呼びます。所有タスクがブロック内で呼ぶと `RuntimeError` になります。[終了時の扱い](../guide/async.md)
 
 ### `backend`
 

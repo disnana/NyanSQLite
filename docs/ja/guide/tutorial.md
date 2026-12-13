@@ -16,7 +16,7 @@
 python -m pip install nyansqlite
 ```
 
-以下のコードを上から順に実行してください。データベースはメモリ内に作るため、繰り返し実行できます。ストリーミング例も試す場合は、別の仮想環境に RC2 をインストールしてください。公開前は RC2 ソース直下で `python -m pip install .`、PyPI 公開後は `python -m pip install "nyansqlite==1.3.0rc2"` を使います。
+以下のコードを上から順に実行してください。データベースはメモリ内に作るため、繰り返し実行できます。ストリーミング例も試す場合は、別の仮想環境を有効にし、未公開の 1.3.0rc3 のソース直下で `python -m pip install .` を実行してください。
 
 ## レッスン1: 最初のデータベース
 
@@ -127,7 +127,7 @@ db.insert_many(users)
 assert db.count(User) == 1001
 ```
 
-**1.3.0rc2 を使う場合**　メールアドレスだけを辞書で取り出し、件数を確認できます。`page_size` は一度に読む行数、`limit` は全体の上限です。
+**リリース候補を使う場合**　メールアドレスだけを辞書で取り出し、件数を確認できます。`page_size` は一度に読む行数、`limit` は全体の上限です。
 
 ```python
 with db.stream_select(User, ["email"], page_size=64, limit=100) as rows:

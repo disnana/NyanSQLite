@@ -16,7 +16,7 @@ class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserializatio
 - `wal` (bool): Whether to enable WAL (Write-Ahead Logging) mode. Defaults to `True`.
 - `strict_deserialization` controls malformed JSON and date handling. Set `True` to raise `ValueError`. The default `False` warns and returns the raw value. Subsequent [model validation](./validation) can still fail.
 - Set `statement_cache_size` to a nonnegative integer to choose the number of SQL statements to cache. Zero disables caching. `None` uses the backend default.
-- **Development only.** `busy_timeout_ms=None` preserves the driver default on connection. Set an integer from `0` to `2**31 - 1` for SQLite lock waits in milliseconds. Zero disables waiting. Booleans are invalid.
+- **RC3.** `busy_timeout_ms=None` preserves the driver default on connection. Set an integer from `0` to `2**31 - 1` for SQLite lock waits in milliseconds. Zero disables waiting. Booleans are invalid.
 
 ## NyanSQLiteAIO
 
@@ -24,11 +24,11 @@ class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserializatio
 class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None, *, max_pending_operations: Optional[int] = None, admission_timeout: Optional[float] = None)
 ```
 
-In addition to the shared options, the **development branch** accepts keyword-only `max_pending_operations=None` (a positive integer limits admissions) and `admission_timeout=None` (seconds to wait with a limit in place, `0` rejects immediately when full). Expired calls raise `AdmissionTimeoutError` before reaching SQLite. Connection setup is synchronous. [Async operations](./async) · [Development examples](./scale_options)
+In addition to the shared options, **RC3** accepts keyword-only `max_pending_operations=None` (a positive integer limits admissions) and `admission_timeout=None` (seconds to wait with a limit in place, `0` rejects immediately when full). Invalid values or a timeout without a slot limit raise `ValueError`. Both immediate rejection and expiry raise `AdmissionTimeoutError` before the call reaches SQLite. Connection setup is synchronous. [Async operations](./async) · [RC3 examples](./scale_options)
 
 ### `get_admission_stats`
 
-**Development only, async client.** Call `db.get_admission_stats()` without `await` for a dictionary of settings, current `waiting` and `active` counts and cumulative `admitted`, `timed_out`, `cancelled_waiting` and `cancelled_active` counts.
+**RC3, async client only.** Call `db.get_admission_stats()` without `await` for a dictionary of settings, current `waiting` and `active` counts and cumulative `admitted`, `timed_out`, `cancelled_waiting` and `cancelled_active` counts.
 
 ---
 
@@ -46,9 +46,9 @@ The `db.backend` property returns the backend name (`"apsw"` or `"sqlite3"`). Ma
 def register(model: type[BaseModel], *, on_mismatch: str = 'error', allow_destructive: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> None
 ```
 
-Registers a model and creates its table, indexes and FTS5 virtual table. Table names are derived from class names. There is no `__tablename__` override. RC2 commits automatic migration and index creation together. Unverified FTS ownership and conflicting index definitions block registration.
+Registers a model and creates its table, indexes and FTS5 virtual table. Table names are derived from class names. There is no `__tablename__` override. Starting with RC2, NyanSQLite commits automatic migration and index creation together. Unverified FTS ownership and conflicting index definitions block registration.
 
-By default, schema mismatches raise `SchemaMismatchError`. In 1.3.0rc2, if another connection changes columns after registration, generated SQL raises a backend error when referencing a missing ordinary column. See [registration and migration](./error_handling).
+By default, schema mismatches raise `SchemaMismatchError`. If another connection changes columns after registration, generated SQL raises a backend error when referencing a missing ordinary column. See [registration and migration](./error_handling).
 
 ---
 
@@ -58,7 +58,7 @@ By default, schema mismatches raise `SchemaMismatchError`. In 1.3.0rc2, if anoth
 def close() -> None
 ```
 
-Closes the database connection.
+Closes the database connection. In RC3, call `await db.close()` after leaving async `atomic()` and streaming blocks. A call from the owning task inside the block raises `RuntimeError`. See [async shutdown](./async).
 
 ---
 
@@ -148,7 +148,7 @@ user = db.get(User, email="taro@example.com")
 db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc2 (release candidate)**. Open with `with` to iterate over validated models using the same filters as `query()`. With `NyanSQLiteAIO` use `async with` and `async for`. Iterate inside the block on the thread or task that opened it.
+Open with `with` to iterate over validated models using the same filters as `query()`. With `NyanSQLiteAIO` use `async with` and `async for`. Iterate inside the block on the thread or task that opened it.
 
 Filter on a field sharing an option name with a positional mapping, as in `db.stream_query(Item, {"page_size": 1}, page_size=128)`. Duplicate filter keys and a parameter count exceeding the SQL limit including continuation raise `QueryValidationError`.
 
@@ -166,7 +166,7 @@ Filter on a field sharing an option name with a positional mapping, as in `db.st
 db.stream_many(model, keys, *, page_size=256, chunk_size=900, require_all=False)
 ```
 
-**Development only.** Use `with` or `async with` and iterate on the opening thread or task. Pass a synchronous iterable matching a single `int`, `str` or `bytes` primary key. Read 1 to 1,024 keys per page in input order on one snapshot. `chunk_size` is a positive integer limiting keys per statement. Duplicates share a model within a page. Missing keys yield `None`. With `require_all=True`, `KeyError` precedes the first result of a page containing a missing key. Earlier pages remain delivered. [Examples](./scale_options)
+**RC3.** Use `with` or `async with` and iterate on the opening thread or task. Pass a synchronous iterable matching a single `int`, `str` or `bytes` primary key. Read 1 to 1,024 keys per page in input order on one snapshot. `chunk_size` is a positive integer limiting keys per statement. Duplicates share a model within a page. Missing keys yield `None`. With `require_all=True`, `KeyError` precedes the first result of a page containing a missing key. Earlier pages remain delivered. [Examples](./scale_options)
 
 ---
 
@@ -176,7 +176,7 @@ db.stream_many(model, keys, *, page_size=256, chunk_size=900, require_all=False)
 db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc2 (release candidate)**. Use the same filters, paging options and context managers as `stream_query()`. Each row is a dictionary decoded like `select()`, without full model validation. The stream reads the primary key internally and only returns requested fields.
+Use the same filters, paging options and context managers as `stream_query()`. Each row is a dictionary decoded like `select()`, without full model validation. The stream reads the primary key internally and only returns requested fields.
 
 `fields` must be a nonempty `list[str]` of distinct names. Malformed lists raise `QueryValidationError` and unknown fields raise `FieldNotFoundError`. [Sync and async examples](./streaming)
 
@@ -323,7 +323,7 @@ if db.exists(User, email="taro@example.com"):
 def get_storage_stats() -> StorageStats
 ```
 
-**Development only.** `db.get_storage_stats()` (async client, `await db.get_storage_stats()`) returns a dictionary for the `main` database containing `page_size`, `page_count`, `freelist_count`, `logical_bytes`, `reusable_bytes`, `journal_mode` and file observations `database_bytes`, `wal_bytes`, `shm_bytes`, `filesystem_free_bytes`. This read-only estimate reports `None` for file values in memory or on individual lookup failure. Missing WAL and SHM files count as `0`. [Migration space](./scale_options)
+**RC3.** `db.get_storage_stats()` (async client, `await db.get_storage_stats()`) returns a dictionary for the `main` database containing `page_size`, `page_count`, `freelist_count`, `logical_bytes`, `reusable_bytes`, `journal_mode` and file observations `database_bytes`, `wal_bytes`, `shm_bytes`, `filesystem_free_bytes`. This read-only estimate reports `None` for file values in memory or on individual lookup failure. Missing WAL and SHM files count as `0`. [Migration space](./scale_options)
 
 ---
 
@@ -335,7 +335,7 @@ def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] 
 
 `db.plan_migration(Model, fill=None)` returns a plan without changing the database. Check `plan.blocked` for reasons to stop and `plan.has_destructive` for changes requiring permission. `plan.sql` omits Python copy operations and checks.
 
-**Development only.** `MigrationPlan.requires_rebuild` is `True` if the steps include `rebuild_table` or `rebuild_fts`.
+**RC3.** `MigrationPlan.requires_rebuild` is `True` if the steps include `rebuild_table` or `rebuild_fts`.
 
 ---
 

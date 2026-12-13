@@ -380,7 +380,7 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
             if name in manual:
                 # Many sync docstrings only have a Japanese description.
                 overview = manual[name].rsplit("```", 1)[-1].strip()
-                if name in {"register", "get_storage_stats", "plan_migration", "migrate", "update", "select"}:
+                if name in {"register", "close", "get_storage_stats", "plan_migration", "migrate", "update", "select"}:
                     doc = overview
                 elif not doc or doc.startswith(("####", ":::")):
                     doc = (overview + "\n\n" + doc).strip()

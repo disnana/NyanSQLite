@@ -31,7 +31,7 @@ export default defineConfig({
                     { text: '非同期サポート', link: '/async' },
                     { text: '一覧・集計とページ送り', link: '/read_options' },
                     { text: '大量の行の読み取り', link: '/streaming' },
-                    { text: '開発版の大量取得・受付・容量確認', link: '/scale_options' },
+                    { text: 'RC3 の主キー取得・受付制限・容量確認', link: '/scale_options' },
                     { text: 'エラーハンドリング', link: '/error_handling' }
                 ]
             },
@@ -86,7 +86,7 @@ export default defineConfig({
                             { text: 'Async Support', link: '/en/async' },
                             { text: 'Lists, Aggregates & Pagination', link: '/en/read_options' },
                             { text: 'Streaming Reads', link: '/en/streaming' },
-                            { text: 'Large reads, admission and space (dev)', link: '/en/scale_options' },
+                            { text: 'RC3 key reads, admission and storage', link: '/en/scale_options' },
                             { text: 'Error Handling', link: '/en/error_handling' }
                         ]
                     },
