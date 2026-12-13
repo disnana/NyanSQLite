@@ -164,7 +164,12 @@ def python_type_to_sqlite(annotation: Any) -> str:
 
 # ── value serialization ────────────────────────────────────────────────── #
 
-def serialize_value(value: Any, annotation: Any) -> Any:
+# Each call creates its own encoding state. Share the stdlib options and
+# preserve json.dumps' spacing, Unicode handling and default=str conversion.
+_encode_json = json.JSONEncoder(ensure_ascii=False, default=str).encode
+
+
+def serialize_value(value: Any, annotation: Any = None) -> Any:
     """Convert a Python value to a SQLite-storable scalar."""
     if value is None:
         return None
@@ -182,21 +187,14 @@ def serialize_value(value: Any, annotation: Any) -> Any:
     if isinstance(value, float):
         return value
 
-    base, _ = resolve_type(annotation)
-    origin = get_origin(base)
-
-    if isinstance(value, (dict, list)) or origin in (dict, list):
-        return json.dumps(value, ensure_ascii=False, default=str)
+    json_field = annotation is not None and get_origin(resolve_type(annotation)[0]) in (dict, list)
+    if isinstance(value, (dict, list)) or json_field:
+        return _encode_json(value)
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, date):
         return value.isoformat()
     return value
-
-
-# Each call creates its own encoding state. Share the stdlib options and
-# preserve json.dumps' spacing, Unicode handling and default=str conversion.
-_encode_json = json.JSONEncoder(ensure_ascii=False, default=str).encode
 
 
 def compile_serializer(annotation: Any) -> Callable[[Any], Any]:
@@ -212,18 +210,18 @@ def compile_serializer(annotation: Any) -> Callable[[Any], Any]:
         def encode_scalar(value: Any) -> Any:
             if type(value) is base or value is None:
                 return value
-            return serialize_value(value, annotation)
+            return serialize_value(value)
         return encode_scalar
 
     if base is bool:
-        return lambda value: int(value) if type(value) is bool else serialize_value(value, annotation)
+        return lambda value: int(value) if type(value) is bool else serialize_value(value)
     if base is datetime or base is date:
-        return lambda value: value.isoformat() if type(value) is base else serialize_value(value, annotation)
-    if base is dict or base is list:
-        origin = base
+        return lambda value: value.isoformat() if type(value) is base else serialize_value(value)
     if origin is dict or origin is list:
         return lambda value: _encode_json(value) if type(value) is origin else serialize_value(value, annotation)
-    return lambda value: serialize_value(value, annotation)
+    # Other annotations (including Any and mixed unions) never force JSON.
+    # Their encoder only needs the runtime value, without resolving the hint again.
+    return serialize_value
 
 
 def deserialize_value(value: Any, annotation: Any, strict: bool = False) -> Any:

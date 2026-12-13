@@ -2,7 +2,7 @@
 
 import threading
 from datetime import date, datetime
-from typing import Optional
+from typing import Any, Optional, Union
 
 import pytest
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_serializer
@@ -143,6 +143,19 @@ def test_compiled_serializer_preserves_runtime_value_rules(annotation, value):
     actual = compile_serializer(annotation)(value)
     assert type(actual) is type(expected)
     assert actual == expected
+
+
+def test_mixed_encoders_do_not_resolve_the_hint_for_each_value(monkeypatch):
+    encode_union = compile_serializer(Union[bytes, str])
+    encode_any = compile_serializer(Any)
+
+    def unexpected_lookup(*args):
+        pytest.fail("compiled encoder resolved the field annotation again")
+
+    monkeypatch.setattr("nyansqlite._types.resolve_type", unexpected_lookup)
+    assert encode_union(b"payload") == b"payload"
+    assert encode_union("text") == "text"
+    assert encode_any({"日付": date(2026, 1, 2), "values": [1, 2]}) == '{"日付": "2026-01-02", "values": [1, 2]}'
 
 
 def test_bulk_rechecks_serialization_options_after_model_rebuild():
