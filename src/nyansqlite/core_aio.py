@@ -321,6 +321,7 @@ class NyanSQLiteAIO:
         wal: bool = True,
         strict_deserialization: bool = False,
         statement_cache_size: Optional[int] = None,
+        busy_timeout_ms: Optional[int] = None,
     ):
         """NyanSQLiteAIOを初期化します。
         Initialize NyanSQLiteAIO.
@@ -334,8 +335,14 @@ class NyanSQLiteAIO:
                                           Whether to perform strict checks during deserialization.
             statement_cache_size (Optional[int]): SQL文のキャッシュ件数。Noneならバックエンドの既定値。
                                                   Prepared statement cache size; None uses the backend default.
+            busy_timeout_ms (Optional[int]): SQLiteのロック待ち時間（0～2,147,483,647ミリ秒）。
+                                             Noneならドライバーの既定値を保ち、0なら待機しません。
+                                             SQLite lock wait in milliseconds. None keeps the driver default.
+                                             Zero disables waiting. This does not set a query deadline.
         """
-        self._conn     = NyanConnection(path, wal=wal, statement_cache_size=statement_cache_size)
+        self._conn = NyanConnection(
+            path, wal=wal, statement_cache_size=statement_cache_size, busy_timeout_ms=busy_timeout_ms
+        )
         self._registry: dict[type[BaseModel], _Meta] = {}
         self._conn_lock = asyncio.Lock()   # SQLite接続への実アクセスを短く保護
         self._write_lock = asyncio.Lock()  # 書き込みとトランザクション境界を保護

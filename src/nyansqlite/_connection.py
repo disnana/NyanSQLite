@@ -25,7 +25,13 @@ class NyanConnection:
     _backend: str
     _conn: Any
 
-    def __init__(self, path: str, wal: bool = True, statement_cache_size: int | None = None):
+    def __init__(
+        self,
+        path: str,
+        wal: bool = True,
+        statement_cache_size: int | None = None,
+        busy_timeout_ms: int | None = None,
+    ):
         self._savepoint_counter = 0
         self.path = path
         if statement_cache_size is not None:
@@ -34,6 +40,15 @@ class NyanConnection:
             statement_cache_size = int(statement_cache_size)
             if statement_cache_size < 0:
                 raise ValueError("statement_cache_size must be a non-negative integer")
+
+        if busy_timeout_ms is not None:
+            if (
+                isinstance(busy_timeout_ms, bool)
+                or not isinstance(busy_timeout_ms, Integral)
+                or not 0 <= busy_timeout_ms <= 2**31 - 1
+            ):
+                raise ValueError("busy_timeout_ms must be an integer from 0 to 2147483647")
+            busy_timeout_ms = int(busy_timeout_ms)
 
         try:
             import apsw
@@ -57,8 +72,16 @@ class NyanConnection:
             ("temp_store",   "MEMORY"),
             ("mmap_size",    "268435456"),  # 256 MB
         ]
-        for pragma, value in pragmas:
-            self._raw(f"PRAGMA {pragma} = {value}")
+        # Changing journal mode can itself encounter another connection's lock.
+        # Leave the driver's busy handler untouched when no timeout was requested.
+        if busy_timeout_ms is not None:
+            pragmas.insert(0, ("busy_timeout", str(busy_timeout_ms)))
+        try:
+            for pragma, value in pragmas:
+                self._raw(f"PRAGMA {pragma} = {value}")
+        except Exception:
+            self._conn.close()
+            raise
 
     # ── low-level execute ────────────────────────────────────────────── #
 

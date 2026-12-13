@@ -353,6 +353,7 @@ class NyanSQLite:
         wal: bool = True,
         strict_deserialization: bool = False,
         statement_cache_size: Optional[int] = None,
+        busy_timeout_ms: Optional[int] = None,
     ):
         """NyanSQLiteを初期化します。
 
@@ -364,8 +365,14 @@ class NyanSQLite:
                                          Falseの場合、警告を出して生の値を返します。
             statement_cache_size (Optional[int]): よく使うSQL文のキャッシュ件数。
                                                   Noneの場合はバックエンドの既定値を使います。
+            busy_timeout_ms (Optional[int]): SQLiteのロック待ち時間（0～2,147,483,647ミリ秒）。
+                                             Noneならドライバーの既定値を保ち、0なら待機しません。
+                                             SQLite lock wait in milliseconds. None keeps the driver default.
+                                             Zero disables waiting. This does not set a query deadline.
         """
-        self._conn     = NyanConnection(path, wal=wal, statement_cache_size=statement_cache_size)
+        self._conn = NyanConnection(
+            path, wal=wal, statement_cache_size=statement_cache_size, busy_timeout_ms=busy_timeout_ms
+        )
         self._registry: dict[type[BaseModel], _Meta] = {}
         self._lock     = threading.RLock()
         self._transaction_state = threading.local()
