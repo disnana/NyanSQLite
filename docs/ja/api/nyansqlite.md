@@ -182,7 +182,7 @@ def vacuum(self) -> None
 
 ### `migrate`
 
-`db.migrate(Model, backup=True)` は変更前にバックアップを作成して移行します。列の削除などには `allow_destructive=True` が必要です。実行後に `register()` してください。[移行の制約と手順](../guide/error_handling.md)
+`db.migrate(Model, backup=True)` は変更前にバックアップを作成して移行します。列の削除などには `allow_destructive=True` が必要です。再構築時は定義が一致するモデル索引を復元します。新しい索引を作成するため実行後に `register()` してください。[移行の制約と手順](../guide/error_handling.md)
 
 ### `atomic`
 

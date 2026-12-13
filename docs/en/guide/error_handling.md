@@ -79,7 +79,7 @@ with NyanSQLite() as db:
 | --- | --- |
 | Index with the expected name but different table, column order, uniqueness, collation, direction or partial predicate | Inspect `PRAGMA index_list` and `PRAGMA index_xinfo`. When changing `Indexed` to or from `UniqueIndexed`, resolve duplicates, install the intended index manually and check again. |
 | Ordinary table named like `audit_fts`, unverified FTS5 table or trigger ownership, or a working name already in use | Identify each object's purpose before renaming or migrating it manually. Avoid dropping objects solely because of their names. |
-| Rebuilding a table with inbound or outbound foreign keys, generated columns or custom triggers | Plan a manual migration that preserves the related tables and foreign keys. Inventory and verify custom triggers and indexes outside the model as well. |
+| Rebuilding a table with inbound or outbound foreign keys, generated columns, custom triggers, non-model indexes or table-level UNIQUE constraints | Plan a manual migration that preserves the related tables and foreign keys. Inventory and verify custom triggers and indexes outside the model as well. |
 
 A rebuild with `fill` in RC2 includes the minimum integer primary key and rows with NULL in a user-defined `rowid` column. It checks counts and preserved keys before replacing the table.
 

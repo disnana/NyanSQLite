@@ -34,3 +34,9 @@ if page:
 - `page_size` を変えると SQL 実行回数と同時に保持する行数が変わります。幅の広い行や少ない件数ではリスト取得のほうが軽い場合もあります。`tracemalloc` で見える Python の割り当てと SQLite などを含むプロセス全体のメモリを分けて確認してください。
 
 [APIリファレンス](../api/nyansqlite.md) · [ベストプラクティス](best_practices.md)
+
+## RC2 の測定例
+
+[検証スクリプト](../../../scripts/benchmark_read_options.py)を RC2 を導入した仮想環境で `python scripts/benchmark_read_options.py` として実行できます。Linux x86_64、CPython 3.12.14、APSW 3.54.1 と標準 sqlite3、WAL、単一接続の温キャッシュで 16,384 行を用意し、各 3 回の準備後に交互に 11 回ずつ測定しました。
+
+同じ結果を作る処理の時間の中央値で、128 キーの反復 `get` は `get_many` の約 4 倍、8,192 行の列取得と Python 集計は `aggregate` の約 2.4 倍でした。複合索引と既知の境界があるとき、8,128 件を飛ばす OFFSET は `page_after` の約 1.8 倍でした。先頭ページ、1 キー、8 行の集計では従来の処理が短くなりました。`select_as` は別名や型検証をまとめる用途に向きます。256 行では手書きの射影と再利用する TypeAdapter の方が短時間でした。非同期・コールドキャッシュ・競合時は別途測定してください。

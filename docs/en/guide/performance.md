@@ -34,3 +34,9 @@ Outside a shared transaction, changes from other connections can appear on the n
 - Vary `page_size` to measure the balance between SQL calls and rows in memory. List reads can use less memory for small results or wide rows. Measure Python allocations reported by `tracemalloc` separately from process memory, which also includes SQLite.
 
 [API reference](../api/nyansqlite.md) · [Best practices](best_practices.md)
+
+## Example RC2 measurements
+
+Install the candidate in an isolated environment and run `python scripts/benchmark_read_options.py` from the repository. The [script](../../../scripts/benchmark_read_options.py) checks equivalent outputs. One synchronous, warm WAL connection held 16,384 rows on Linux x86_64, CPython 3.12.14 with APSW 3.54.1 and standard sqlite3. We alternated 11 timed rounds after three warm-ups per method.
+
+Median times for repeated `get` calls on 128 keys were about four times those for `get_many`. Selecting and reducing 8,192 rows in Python took about 2.4 times as long as `aggregate`. With a composite index and a known cursor, OFFSET 8,128 took about 1.8 times as long as `page_after`. The baseline was faster for the first page, a single key and eight-row aggregates. Choose `select_as` to centralize validation and aliases. At 256 rows, manual projection with a reused TypeAdapter was faster. Measure async, cold-cache and concurrent workloads separately.

@@ -182,7 +182,7 @@ Runs the SQLite `VACUUM` command to optimize the database file size.
 
 ### `migrate`
 
-`db.migrate(Model, backup=True)` creates a backup before applying changes. Dropping columns and other destructive changes require `allow_destructive=True`. Register the model after migration. See [migration constraints and steps](../guide/error_handling.md).
+`db.migrate(Model, backup=True)` creates a backup before applying changes. Dropping columns and other destructive changes require `allow_destructive=True`. Existing indexes matching the model are restored during a rebuild. Register the model after migration to create any new indexes. See [migration constraints and steps](../guide/error_handling.md).
 
 ### `atomic`
 

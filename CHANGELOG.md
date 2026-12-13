@@ -17,7 +17,7 @@ Use `where` for field conditions in `select_as`, `aggregate` and `page_after`. I
 
 ### Fixes and compatibility
 
-- Protect unrelated tables when their names overlap FTS5 objects. A name alone no longer authorizes a rebuild. Check existing index definitions including uniqueness, table and column order. Rebuilding a table with foreign key relationships, generated columns or custom triggers requires a manual migration. Review blocked plans even with `allow_destructive=True`.
+- Protect unrelated tables when their names overlap FTS5 objects. A name alone no longer authorizes a rebuild. Check existing index definitions including uniqueness, table and column order. Rebuilding a table with foreign key relationships, generated columns, custom triggers, non-model indexes or table-level UNIQUE constraints requires a manual migration. Review blocked plans even with `allow_destructive=True`.
 - Rebuild tables with `fill` without skipping the minimum signed integer key or rows with a nullable user-defined `rowid`. Ignore `fill` entries for columns that are already compatible. Registration with `on_mismatch="migrate"` groups migration and index creation in one transaction.
 - Resolve nested `Annotated` metadata inside `Optional`. Save validated update values, including converted booleans. A bulk update that would require different values for different rows raises `QueryValidationError`.
 - Pass a positional mapping to either stream for fields that share option names. Check the SQL parameter budget before emitting the first page, including a continuation key if needed. Empty `select()` field lists raise `QueryValidationError`. Async selection keeps a stable copy of the requested columns.
@@ -245,7 +245,7 @@ Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[a
 
 ### 修正と互換性
 
-- FTS5 用の名前と重なった無関係な表を保護し、名前だけで再構築しないようにしました。既存の索引について一意性、対象表、列順などの定義を照合します。外部キーで関連する表、生成列や独自トリガーを持つ表の再構築は手動移行が必要です。停止理由がある計画は `allow_destructive=True` でも手動で確認してください。
+- FTS5 用の名前と重なった無関係な表を保護し、名前だけで再構築しないようにしました。既存の索引について一意性、対象表、列順などの定義を照合します。外部キーで関連する表、生成列・独自トリガー・モデル外の索引・SQL の UNIQUE 制約を持つ表の再構築は手動移行が必要です。停止理由がある計画は `allow_destructive=True` でも手動で確認してください。
 - `fill` を使う表の再構築で、符号付き整数の最小主キーや、独自の `rowid` 列が NULL の行を取りこぼす問題を修正しました。変更済みの列には `fill` を再適用しません。`register(on_mismatch="migrate")` では移行と索引作成を同一トランザクションにまとめます。
 - `Optional` 内の `Annotated` の情報を解釈します。更新時は真偽値などの検証後の値を保存します。行によって異なる書き込み値を要する一括更新は `QueryValidationError` になります。
 - ストリームでオプション名と同名の列に条件を付けるため、位置引数に辞書を渡せます。継続位置を含む SQL 変数の上限を最初のページを返す前に確認します。`select()` の空の列リストは `QueryValidationError` になります。非同期版は待機前に列リストをコピーします。

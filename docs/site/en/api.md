@@ -316,7 +316,7 @@ def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] 
 def migrate(model: type[BaseModel], *, allow_destructive: bool = False, dry_run: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
 ```
 
-`db.migrate(Model, backup=True)` creates a backup before applying changes. Dropping columns and other destructive changes require `allow_destructive=True`. Register the model after migration. See [migration constraints and steps](./error_handling).
+`db.migrate(Model, backup=True)` creates a backup before applying changes. Dropping columns and other destructive changes require `allow_destructive=True`. Existing indexes matching the model are restored during a rebuild. Register the model after migration to create any new indexes. See [migration constraints and steps](./error_handling).
 
 ---
 

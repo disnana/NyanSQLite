@@ -21,7 +21,7 @@ Use `where` for field conditions in `select_as`, `aggregate` and `page_after`. I
 
 ### Fixes and compatibility
 
-- Protect unrelated tables when their names overlap FTS5 objects. A name alone no longer authorizes a rebuild. Check existing index definitions including uniqueness, table and column order. Rebuilding a table with foreign key relationships, generated columns or custom triggers requires a manual migration. Review blocked plans even with `allow_destructive=True`.
+- Protect unrelated tables when their names overlap FTS5 objects. A name alone no longer authorizes a rebuild. Check existing index definitions including uniqueness, table and column order. Rebuilding a table with foreign key relationships, generated columns, custom triggers, non-model indexes or table-level UNIQUE constraints requires a manual migration. Review blocked plans even with `allow_destructive=True`.
 - Rebuild tables with `fill` without skipping the minimum signed integer key or rows with a nullable user-defined `rowid`. Ignore `fill` entries for columns that are already compatible. Registration with `on_mismatch="migrate"` groups migration and index creation in one transaction.
 - Resolve nested `Annotated` metadata inside `Optional`. Save validated update values, including converted booleans. A bulk update that would require different values for different rows raises `QueryValidationError`.
 - Pass a positional mapping to either stream for fields that share option names. Check the SQL parameter budget before emitting the first page, including a continuation key if needed. Empty `select()` field lists raise `QueryValidationError`. Async selection keeps a stable copy of the requested columns.
