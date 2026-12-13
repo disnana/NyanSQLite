@@ -4,6 +4,10 @@ outline: [2, 3]
 
 # CHANGELOG
 
+## Unreleased
+
+- The 1.x prototype after `1.3.0rc3` pairs insert columns with their encoders once per eligible [`insert_many()` batch](./best_practices) in both clients. It specializes common scalar, date and JSON conversions while keeping the existing call signatures, serialization rules and transaction boundaries.
+
 ## [1.3.0rc3] - 2026-12-13
 
 **Unreleased candidate.** In a separate virtual environment, run `python -m pip install .` from the RC3 source directory. The [examples and selection guide](./scale_options) cover the additions since `1.3.0rc2`. Existing calls keep their default settings.

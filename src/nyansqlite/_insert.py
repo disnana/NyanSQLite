@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import date, datetime
 from itertools import groupby
 from typing import Annotated, Any, Union, get_args, get_origin
@@ -52,6 +52,18 @@ def can_bind_fields_directly(model: type[BaseModel], hints: dict[str, Any]) -> b
             for name, field in model.model_fields.items()
         )
     )
+
+
+def direct_insert_rows(
+    fields: tuple[str, ...],
+    encoders: dict[str, Callable[[Any], Any]],
+    objs: Sequence[BaseModel],
+) -> Iterator[tuple[Any, ...]]:
+    """Pair the current encoders with SQL columns once, then stream one row at a time."""
+    plan = [(field, encoders[field]) for field in fields]
+    for obj in objs:
+        # A comprehension avoids a second generator for every row.
+        yield tuple([encode(getattr(obj, field)) for field, encode in plan])
 
 
 def insert_dumped_rows(

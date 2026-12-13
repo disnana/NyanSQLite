@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- The 1.x prototype after `1.3.0rc3` pairs insert columns with their encoders once per eligible [`insert_many()` batch](docs/en/guide/best_practices.md) in both clients. It specializes common scalar, date and JSON conversions while keeping the existing call signatures, serialization rules and transaction boundaries.
+
 ## [1.3.0rc3] - 2026-12-13
 
 **Unreleased candidate.** In a separate virtual environment, run `python -m pip install .` from the RC3 source directory. The [examples and selection guide](docs/en/guide/scale_options.md) cover the additions since `1.3.0rc2`. Existing calls keep their default settings.
@@ -241,6 +245,10 @@ Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[a
 ---
 
 # 更新履歴
+
+## 未リリース
+
+- `1.3.0rc3` より後の 1.x 向け試作です。同期版・非同期版の [`insert_many()`](docs/ja/guide/best_practices.md) で、対象のモデルでは列と変換関数の対応を一括挿入ごとに一度だけ準備します。基本型・日付・JSON の変換を型ごとに最適化し、呼び出し方、保存形式、トランザクションの範囲は維持します。
 
 ## [1.3.0rc3] - 2026-12-13
 
