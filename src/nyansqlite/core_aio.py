@@ -893,13 +893,15 @@ class NyanSQLiteAIO:
     async def page_after(
         self, model: type[M], *, order_by: Union[tuple[str, ...], list[str]], after: Optional[tuple[Any, ...]] = None,  # noqa: UP007
         desc: bool = False, limit: int = 50, where: Optional[Mapping[str, Any]] = None, fields: None = None,
-    ) -> tuple[list[M], Optional[tuple[Any, ...]]]: ...
+    ) -> tuple[list[M], Optional[tuple[Any, ...]]]:
+        """Without fields the page contains validated model instances."""
 
     @overload
     async def page_after(
         self, model: type[BaseModel], *, order_by: Union[tuple[str, ...], list[str]], after: Optional[tuple[Any, ...]] = None,  # noqa: UP007
         desc: bool = False, limit: int = 50, where: Optional[Mapping[str, Any]] = None, fields: list[str],
-    ) -> tuple[list[dict[str, Any]], Optional[tuple[Any, ...]]]: ...
+    ) -> tuple[list[dict[str, Any]], Optional[tuple[Any, ...]]]:
+        """With fields the page contains projected dictionaries."""
 
     async def page_after(
         self,
