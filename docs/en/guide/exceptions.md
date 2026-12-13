@@ -12,6 +12,7 @@ NyanSQLite exports these exception classes:
 | `TableNameCollisionError` | Different models map to the same table name |
 | `SchemaMismatchError` | An existing table differs from the model being registered |
 | `MigrationError` | A migration or backup cannot proceed |
+| `AcceleratorUnavailableError` | The [preview Rust extension](accelerator.md) is missing in `"rust"` mode, or broken or incompatible in `"auto"` or `"rust"` mode. Raised before the database opens. |
 | `AdmissionTimeoutError` | [Async admission in RC3](scale_options.md) timed out or rejected immediately when full. Also inherits `TimeoutError`. |
 
 [Streaming reads](streaming.md) raise `QueryValidationError` for invalid paging, key types or field lists. Using a stream from another thread or task raises `RuntimeError`. A mismatched table key raises `SchemaMismatchError`. [Column changes after registration](error_handling.md) can surface as backend errors during a read.

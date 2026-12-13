@@ -11,6 +11,7 @@ from typing import Any, Optional, TypeVar, Union, overload
 from pydantic import BaseModel
 
 from . import _reads
+from ._accelerator import Accelerator, AcceleratorInfo, Active, select_accelerator
 from ._connection import NyanConnection
 from ._insert import (
     can_bind_fields_directly,
@@ -33,7 +34,7 @@ from ._storage import StorageStats, storage_stats
 from ._stream import page_reader, projected_reader, stream_filters, stream_rows
 from ._types import compile_deserializer, compile_serializer, is_searchable, serialize_value
 from ._update_validation import needs_row_validation, prepare_update, validated_values
-from ._where_order import keyword_order
+from ._where_order import in_parameters, keyword_order
 from .exceptions import (
     FieldNotFoundError,
     ModelNotRegisteredError,
@@ -211,7 +212,7 @@ def _build_where(args: tuple[str, ...], kwargs: dict[str, Any], model_meta: Opti
                         if normalize_keywords:
                             keyword_positions.append((len(clauses) - 1, value_start, len(values)))
                         continue
-                    ph = ", ".join("?" * len(value))
+                    ph = in_parameters(len(value))
                 except TypeError as e:
                     raise QueryValidationError(
                         f"フィルタ {key} はイテラブルを期待していますが、'{type(value).__name__}' を受け取りました。 "
@@ -361,6 +362,8 @@ class NyanSQLite:
         strict_deserialization: bool = False,
         statement_cache_size: Optional[int] = None,
         busy_timeout_ms: Optional[int] = None,
+        *,
+        accelerator: Accelerator = "python",
     ):
         """NyanSQLiteを初期化します。
 
@@ -376,7 +379,10 @@ class NyanSQLite:
                                              Noneならドライバーの既定値を保ち、0なら待機しません。
                                              SQLite lock wait in milliseconds. None keeps the driver default.
                                              Zero disables waiting. This does not set a query deadline.
+            accelerator: "python" (既定)、"rust" (拡張必須)、"auto" (拡張未導入時のみ Python)。
+                Choose CPU helpers independently of the SQLite driver. Defaults to Python.
         """
+        self._accelerator_info, self._native = select_accelerator(accelerator)
         self._conn = NyanConnection(
             path, wal=wal, statement_cache_size=statement_cache_size, busy_timeout_ms=busy_timeout_ms
         )
@@ -589,7 +595,7 @@ class NyanSQLite:
 
         with self._lock, meta.sql.transaction():
             if can_bind_fields_directly(model_type, meta.hints):
-                rows = direct_insert_rows(meta.insert_fields, meta.encoders, objs)
+                rows = direct_insert_rows(meta.insert_fields, meta.encoders, objs, self._native)
                 self._conn.executemany(meta.insert_sql, rows)
             else:
                 insert_dumped_rows(self._conn, meta.table, meta.encoders, objs)
@@ -892,6 +898,7 @@ class NyanSQLite:
         read, decode = _reads.get_many(
             self._conn, meta, keys, require_all, chunk_size,
             lambda columns, rows: self._from_rows(model, meta, columns, rows),
+            native=self._native,
         )
         with self._lock:
             columns, rows = read()
@@ -1171,6 +1178,16 @@ class NyanSQLite:
         """基盤となるデータベース接続を閉じます。"""
         with self._lock: # 接続クローズも排他的に
             self._conn.close()
+
+    @property
+    def accelerator(self) -> Active:
+        """実際に選択された処理系。The active CPU helper implementation."""
+        return self._accelerator_info.active
+
+    @property
+    def accelerator_info(self) -> AcceleratorInfo:
+        """処理系の選択結果。Immutable selection, reason and optional extension version."""
+        return self._accelerator_info
 
     @property
     def backend(self) -> str:

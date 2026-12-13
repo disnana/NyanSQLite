@@ -39,3 +39,7 @@ class QueryValidationError(NyanSQLiteError):
 
 class AdmissionTimeoutError(NyanSQLiteError, TimeoutError):
     """The async operation timed out before admission. No SQLite call was submitted."""
+
+
+class AcceleratorUnavailableError(NyanSQLiteError):
+    """The selected optional accelerator is missing, broken or incompatible."""

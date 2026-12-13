@@ -9,12 +9,14 @@ from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel, TypeAdapter
 
+from ._accelerator import NativeAPI
 from ._connection import NyanConnection
 from ._model_sql import _RowidSQL, check_rowid_fields, rowid_fields
 from ._projection import decode_projection, projection_sql
 from ._schema import quote_identifier
 from ._stream import _freeze_binding, checked_page_size
 from ._types import python_type_to_sqlite, resolve_type
+from ._where_order import in_parameters
 from .exceptions import FieldNotFoundError, QueryValidationError, SchemaMismatchError
 
 M = TypeVar("M", bound=BaseModel)
@@ -237,14 +239,22 @@ def get_many(
     require_all: bool,
     chunk_size: int,
     decode: Decoder[M],
+    *,
+    native: NativeAPI | None = None,
 ) -> tuple[Fetch, Callable[[list[str], list[tuple]], list[M | None]]]:
     pk, base = _many_options(meta, require_all, chunk_size)
     if not isinstance(keys, (list, tuple)):
         raise QueryValidationError("Expected a list or tuple of keys")
     requested = tuple(keys)
-    for key in requested:
-        _check_key(key, base)
-    unique = list(dict.fromkeys(requested))
+    if native is None:
+        for key in requested:
+            _check_key(key, base)
+        unique = list(dict.fromkeys(requested))
+    else:
+        prepared = native.prepare_keys(requested, base)
+        if prepared is None:
+            raise QueryValidationError(f"Expected {base.__name__} key (integers must fit in signed 64 bits)")
+        unique = prepared
     table = quote_identifier(meta.table)
     column = _column(meta, pk)
     # A custom TEXT collation must not map one spelling to a different key.
@@ -262,9 +272,14 @@ def get_many(
         rows: list[tuple] = []
         with connection.transaction():
             _check_schema(connection, meta, table, pk, [pk])
+            # Reuse the same statement for all full chunks, and build at most
+            # one more for a shorter last chunk. Never allocate to a caller's
+            # requested width before checking SQLite's limit and the row count.
+            size = min(len(unique), width)
+            full = prefix + "(" + in_parameters(size, compact=True) + ")"
             for start in range(0, len(unique), width):
                 chunk = tuple(unique[start:start + width])
-                sql = prefix + "(" + ",".join("?" * len(chunk)) + ")"
+                sql = full if len(chunk) == size else prefix + "(" + in_parameters(len(chunk), compact=True) + ")"
                 names, batch = connection.execute_rows(sql, chunk)
                 if batch:
                     columns = names
@@ -283,6 +298,8 @@ def get_many(
                 if key not in present:
                     raise KeyError(key)
         found = dict(zip(stored, decode(columns, rows)))
+        if native is not None:
+            return native.restore_order(requested, found)
         return [found.get(key) for key in requested]
 
     return read, finish

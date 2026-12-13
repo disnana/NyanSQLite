@@ -12,6 +12,7 @@ from typing import Any, Optional, TypeVar, Union, overload
 from pydantic import BaseModel
 
 from . import _reads
+from ._accelerator import Accelerator, AcceleratorInfo, Active, select_accelerator
 from ._admission import Admission, drain
 from ._connection import NyanConnection
 from ._insert import (
@@ -35,7 +36,7 @@ from ._storage import StorageStats, storage_stats
 from ._stream import page_reader, projected_reader, stream_filters, stream_rows_aio
 from ._types import compile_deserializer, compile_serializer, is_searchable, serialize_value, small_projection_decoder
 from ._update_validation import needs_row_validation, prepare_update, validated_values
-from ._where_order import keyword_order
+from ._where_order import in_parameters, keyword_order
 from .exceptions import (
     FieldNotFoundError,
     ModelNotRegisteredError,
@@ -208,7 +209,7 @@ def _build_where(args: tuple[str, ...], kwargs: dict[str, Any], model_meta: Opti
                         if normalize_keywords:
                             keyword_positions.append((len(clauses) - 1, value_start, len(values)))
                         continue
-                    ph = ", ".join("?" * len(value))
+                    ph = in_parameters(len(value))
                 except TypeError as e:
                     raise QueryValidationError(
                         f"Filter {key} expects iterable, got {type(value).__name__}. "
@@ -333,6 +334,7 @@ class NyanSQLiteAIO:
         *,
         max_pending_operations: Optional[int] = None,
         admission_timeout: Optional[float] = None,
+        accelerator: Accelerator = "python",
     ):
         """NyanSQLiteAIOを初期化します。
         Initialize NyanSQLiteAIO.
@@ -350,6 +352,8 @@ class NyanSQLiteAIO:
                                              Noneならドライバーの既定値を保ち、0なら待機しません。
                                              SQLite lock wait in milliseconds. None keeps the driver default.
                                              Zero disables waiting. This does not set a query deadline.
+            accelerator: "python" (既定)、"rust" (拡張必須)、"auto" (拡張未導入時のみ Python)。
+                Choose CPU helpers independently of the SQLite driver. Defaults to Python.
             max_pending_operations: 同時に受け付ける処理数。None は無制限。
                 Limit admitted database operations, including those waiting for a lock.
             admission_timeout: 受付待ちの上限秒数。上限設定時のみ。0 は満杯なら即時拒否。
@@ -357,6 +361,7 @@ class NyanSQLiteAIO:
         """
         self._admission = Admission(max_pending_operations, admission_timeout)
         self._close_task: Optional[asyncio.Task[None]] = None
+        self._accelerator_info, self._native = select_accelerator(accelerator)
         self._conn = NyanConnection(
             path, wal=wal, statement_cache_size=statement_cache_size, busy_timeout_ms=busy_timeout_ms
         )
@@ -639,7 +644,7 @@ class NyanSQLiteAIO:
         def bulk_insert():
             with meta.sql.transaction():
                 if can_bind_fields_directly(model_type, meta.hints):
-                    rows = direct_insert_rows(meta.insert_fields, meta.encoders, objs)
+                    rows = direct_insert_rows(meta.insert_fields, meta.encoders, objs, self._native)
                     self._conn.executemany(meta.insert_sql, rows)
                 else:
                     insert_dumped_rows(self._conn, meta.table, meta.encoders, objs)
@@ -953,6 +958,7 @@ class NyanSQLiteAIO:
         read, decode = _reads.get_many(
             self._conn, meta, keys, require_all, chunk_size,
             lambda columns, rows: self._from_rows(model, meta, columns, rows),
+            native=self._native,
         )
         columns, rows = await self._run_db_call(read)
         return await asyncio.to_thread(decode, columns, rows)
@@ -1280,6 +1286,16 @@ class NyanSQLiteAIO:
         except BaseException:
             self._close_task = None  # Allow retry after a failed close.
             raise
+
+    @property
+    def accelerator(self) -> Active:
+        """実際に選択された処理系。The active CPU helper implementation."""
+        return self._accelerator_info.active
+
+    @property
+    def accelerator_info(self) -> AcceleratorInfo:
+        """処理系の選択結果。Immutable selection, reason and optional extension version."""
+        return self._accelerator_info
 
     @property
     def backend(self) -> str:

@@ -16,6 +16,7 @@ Pydanticモデルをそのままデータベーススキーマとして利用で
   - [一覧・集計とページ送り](guide/read_options.md)
   - [大量の行の読み取り](guide/streaming.md)
   - [RC3 の主キー取得・受付制限・容量確認](guide/scale_options.md)
+  - [Rust アクセラレーター（開発版）](guide/accelerator.md)
   - [トランザクション](guide/transactions.md)
   - [エラーハンドリング](guide/error_handling.md)
   - [パフォーマンス](guide/performance.md)
@@ -50,6 +51,8 @@ Pydanticモデルをそのままデータベーススキーマとして利用で
 ---
 
 ## インストール
+
+**未公開の `2.0.0a1`** は、追加の比較試験用に先行の 1.x 向け試作を含む開発ビルドです。[任意の Rust 拡張の導入手順と実行例](guide/accelerator.md)を参照してください。
 
 安定版を新しい仮想環境にインストールする場合は、以下を実行します。
 

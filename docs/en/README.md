@@ -16,6 +16,7 @@ A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly
   - [Lists, aggregates and pagination](guide/read_options.md)
   - [Streaming Reads](guide/streaming.md)
   - [RC3 key reads, admission and storage](guide/scale_options.md)
+  - [Rust accelerator (preview)](guide/accelerator.md)
   - [Transactions](guide/transactions.md)
   - [Error Handling](guide/error_handling.md)
   - [Performance](guide/performance.md)
@@ -50,6 +51,8 @@ Traditional database solutions require learning SQL, managing connections, and h
 ---
 
 ## Installation
+
+**Unpublished development build `2.0.0a1`** includes the earlier 1.x prototype for further comparisons. See [how to install and test the optional Rust extension](guide/accelerator.md).
 
 To install the stable version in a fresh virtual environment, run the following command.
 

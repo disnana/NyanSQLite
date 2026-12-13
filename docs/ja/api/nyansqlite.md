@@ -6,7 +6,7 @@ PydanticネイティブなSQLiteラッパー `NyanSQLite` クラスのドキュ�
 
 ```python
 class NyanSQLite:
-    def __init__(self, path: str = ":memory:", wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None) -> None: ...
+    def __init__(self, path: str = ":memory:", wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None, *, accelerator: Literal["python", "rust", "auto"] = "python") -> None: ...
 ```
 
 ### コンストラクタ
@@ -16,6 +16,7 @@ class NyanSQLite:
 - `strict_deserialization` は不正な JSON・日時の復号失敗時に `True` で `ValueError` が発生し、既定の `False` では警告と元の値を返します。その後の [モデル検証](../guide/validation.md) で例外になる場合もあります。
 - `statement_cache_size` には SQL 文のキャッシュ件数を0以上の整数で指定します。`0` で無効、`None` でバックエンドの既定値を使います。
 - **RC3**の `busy_timeout_ms=None` は接続時にドライバー既定を維持します。`0`〜`2**31 - 1` の整数で SQLite のロック待ちをミリ秒指定し、`0` で待機を無効化します。`bool` は無効です。
+- **開発版 2.0.0a1** では両クライアントで [`accelerator`](../guide/accelerator.md) をキーワード専用で指定できます。`"python"`（既定）は拡張を読み込まず、`"auto"` は拡張自体がないときだけ Python を選び、`"rust"` は拡張を必須とします。他の値は `ValueError` になります。拡張の読み込み失敗や互換性の問題は DB を開く前に `AcceleratorUnavailableError` になります。
 
 ### `NyanSQLiteAIO`
 
@@ -220,6 +221,14 @@ def close(self) -> None
 ### `backend`
 
 `db.backend` は使用中のバックエンド名（`"apsw"` または `"sqlite3"`）を返すプロパティです。トランザクションは [`atomic()`](../guide/transactions.md) で管理します。
+
+### `accelerator`
+
+開発版の `db.accelerator` は選択された実装名（`"python"` または `"rust"`）です。`db.backend` は引き続き SQLite ドライバー名です。
+
+### `accelerator_info`
+
+開発版の `db.accelerator_info` は変更不可の `AcceleratorInfo` です。`requested` は要求したモード、`active` は選択された実装、`version` は拡張のバージョン（Python の場合は `None`）です。`reason` は明示指定なら `"explicit"`、自動選択なら拡張の有無に応じて `"available"` または `"not-installed"` です。非同期版でも `await` は不要です。
 
 ### `registered_models`
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2.0.0a1 development build
+
+This unpublished draft includes the 1.x prototype below for further comparisons. It adds the [optional Rust accelerator](docs/en/guide/accelerator.md) to both clients. The new keyword-only `accelerator` defaults to `"python"`. Use `db.accelerator_info` to check the selected mode independently of `db.backend`. The extension is a separate local build.
+
+Both modes reuse up to 64 common `IN` placeholder shapes. Within a `get_many()` call, equal-sized chunks reuse one SQL string with fresh bindings.
+
+### 1.x prototype
+
 - The 1.x prototype after `1.3.0rc3` pairs insert columns with their encoders once per eligible [`insert_many()` batch](docs/en/guide/best_practices.md) in both clients. It specializes common scalar, date and JSON conversions while keeping the existing call signatures, serialization rules and transaction boundaries.
 
 ## [1.3.0rc3] - 2026-12-13
@@ -247,6 +255,12 @@ Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[a
 # 更新履歴
 
 ## 未リリース
+
+### 2.0.0a1 開発ビルド
+
+追加の比較試験に使う未公開のドラフトです。下記の 1.x 向け試作を含み、同期版と非同期版に[任意の Rust アクセラレーター](docs/ja/guide/accelerator.md)を追加しました。キーワード専用の `accelerator` の既定値は `"python"` です。`db.backend` とは別に `db.accelerator_info` で選択結果を確認できます。拡張は本体と別にローカルでビルドします。
+
+### 1.x 向け試作
 
 - `1.3.0rc3` より後の 1.x 向け試作です。同期版・非同期版の [`insert_many()`](docs/ja/guide/best_practices.md) で、対象のモデルでは列と変換関数の対応を一括挿入ごとに一度だけ準備します。基本型・日付・JSON の変換を型ごとに最適化し、呼び出し方、保存形式、トランザクションの範囲は維持します。
 
