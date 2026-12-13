@@ -6,7 +6,7 @@ Complete documentation for the Pydantic-native `NyanSQLite` class.
 
 ```python
 class NyanSQLite:
-    def __init__(self, path: str = ":memory:", wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None) -> None: ...
+    def __init__(self, path: str = ":memory:", wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None, *, accelerator: Literal["python", "rust", "auto"] = "python") -> None: ...
 ```
 
 ### Constructor
@@ -16,6 +16,7 @@ class NyanSQLite:
 - `strict_deserialization` controls malformed JSON and date handling. Set `True` to raise `ValueError`. The default `False` warns and returns the raw value. Subsequent [model validation](../guide/validation.md) can still fail.
 - Set `statement_cache_size` to a nonnegative integer to choose the number of SQL statements to cache. Zero disables caching. `None` uses the backend default.
 - **RC3.** `busy_timeout_ms=None` preserves the driver default on connection. Set an integer from `0` to `2**31 - 1` for SQLite lock waits in milliseconds. Zero disables waiting. Booleans are invalid.
+- **Development build 2.0.0a1.** Both clients accept [`accelerator`](../guide/accelerator.md) by keyword only. `"python"` (default) skips the extension import, `"auto"` uses Python only if the extension itself is absent, and `"rust"` requires the extension. Other values raise `ValueError`. An extension load failure or incompatibility raises `AcceleratorUnavailableError` before opening the database.
 
 ### `NyanSQLiteAIO`
 
@@ -220,6 +221,14 @@ Closes the database connection. In RC3, call `await db.close()` after leaving as
 ### `backend`
 
 The `db.backend` property returns the backend name (`"apsw"` or `"sqlite3"`). Manage transactions with [`atomic()`](../guide/transactions.md).
+
+### `accelerator`
+
+In the development build, `db.accelerator` reports the active implementation (`"python"` or `"rust"`). `db.backend` still identifies the SQLite driver.
+
+### `accelerator_info`
+
+In the development build, `db.accelerator_info` is an immutable `AcceleratorInfo`. `requested` records the requested mode, `active` the selected implementation and `version` the extension version (`None` under Python). `reason` is `"explicit"` for a direct choice. In auto mode it is `"available"` when Rust is active or `"not-installed"` when the extension is missing. Read the properties without `await` on both clients.
 
 ### `registered_models`
 

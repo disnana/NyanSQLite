@@ -1,8 +1,10 @@
+from ._accelerator import AcceleratorInfo
 from ._markers import CompositeIndex, Indexed, Searchable, UniqueIndexed
 from ._migrate import MigrationPlan, MigrationStep
 from .core import NyanSQLite
 from .core_aio import NyanSQLiteAIO
 from .exceptions import (
+    AcceleratorUnavailableError,
     AdmissionTimeoutError,
     FieldNotFoundError,
     MigrationError,
@@ -22,6 +24,8 @@ __all__ = [
     "Searchable",
     "CompositeIndex",
     "NyanSQLiteError",
+    "AcceleratorInfo",
+    "AcceleratorUnavailableError",
     "AdmissionTimeoutError",
     "FieldNotFoundError",
     "ModelNotRegisteredError",
@@ -33,4 +37,4 @@ __all__ = [
     "MigrationPlan",
     "MigrationStep",
 ]
-__version__ = "1.3.0rc3"
+__version__ = "2.0.0a1"

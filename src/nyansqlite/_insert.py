@@ -7,6 +7,7 @@ from typing import Annotated, Any, Union, get_args, get_origin
 
 from pydantic import BaseModel
 
+from ._accelerator import NativeAPI
 from ._connection import NyanConnection
 from ._markers import _NyanIndexedMarker, _NyanSearchableMarker
 from ._types import _is_union_type
@@ -55,6 +56,18 @@ def can_bind_fields_directly(model: type[BaseModel], hints: dict[str, Any]) -> b
 
 
 def direct_insert_rows(
+    fields: tuple[str, ...],
+    encoders: dict[str, Callable[[Any], Any]],
+    objs: Sequence[BaseModel],
+    native: NativeAPI | None = None,
+) -> Iterator[tuple[Any, ...]]:
+    """Keep the Python iterator for custom sequences and their iteration hooks."""
+    if native is not None and type(objs) is list:
+        return native.insert_rows(fields, encoders, objs)
+    return _python_rows(fields, encoders, objs)
+
+
+def _python_rows(
     fields: tuple[str, ...],
     encoders: dict[str, Callable[[Any], Any]],
     objs: Sequence[BaseModel],

@@ -9,7 +9,7 @@ Complete documentation for the Pydantic-native NyanSQLite class.
 ## NyanSQLite
 
 ```python
-class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None)
+class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None, *, accelerator: Literal['python', 'rust', 'auto'] = 'python')
 ```
 
 - `path` (str): Path to the database file. Defaults to an in-memory database (`:memory:`).
@@ -17,11 +17,12 @@ class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserializatio
 - `strict_deserialization` controls malformed JSON and date handling. Set `True` to raise `ValueError`. The default `False` warns and returns the raw value. Subsequent [model validation](./validation) can still fail.
 - Set `statement_cache_size` to a nonnegative integer to choose the number of SQL statements to cache. Zero disables caching. `None` uses the backend default.
 - **RC3.** `busy_timeout_ms=None` preserves the driver default on connection. Set an integer from `0` to `2**31 - 1` for SQLite lock waits in milliseconds. Zero disables waiting. Booleans are invalid.
+- **Development build 2.0.0a1.** Both clients accept [`accelerator`](./accelerator) by keyword only. `"python"` (default) skips the extension import, `"auto"` uses Python only if the extension itself is absent, and `"rust"` requires the extension. Other values raise `ValueError`. An extension load failure or incompatibility raises `AcceleratorUnavailableError` before opening the database.
 
 ## NyanSQLiteAIO
 
 ```python
-class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None, *, max_pending_operations: Optional[int] = None, admission_timeout: Optional[float] = None)
+class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None, busy_timeout_ms: Optional[int] = None, *, max_pending_operations: Optional[int] = None, admission_timeout: Optional[float] = None, accelerator: Literal['python', 'rust', 'auto'] = 'python')
 ```
 
 In addition to the shared options, **RC3** accepts keyword-only `max_pending_operations=None` (a positive integer limits admissions) and `admission_timeout=None` (seconds to wait with a limit in place, `0` rejects immediately when full). Invalid values or a timeout without a slot limit raise `ValueError`. Both immediate rejection and expiry raise `AdmissionTimeoutError` before the call reaches SQLite. Connection setup is synchronous. [Async operations](./async) · [RC3 examples](./scale_options)
@@ -34,7 +35,19 @@ In addition to the shared options, **RC3** accepts keyword-only `max_pending_ope
 
 The signatures below show the synchronous client. With the async client, await reads, writes and `close()`. Use `async with` for `stream_many()`, `stream_query()`, `stream_select()` and `atomic()`. Access `registered_models()` and `db.backend` directly.
 
+## Connection properties
+
+### `backend`
+
 The `db.backend` property returns the backend name (`"apsw"` or `"sqlite3"`). Manage transactions with [`atomic()`](./transactions).
+
+### `accelerator`
+
+In the development build, `db.accelerator` reports the active implementation (`"python"` or `"rust"`). `db.backend` still identifies the SQLite driver.
+
+### `accelerator_info`
+
+In the development build, `db.accelerator_info` is an immutable `AcceleratorInfo`. `requested` records the requested mode, `active` the selected implementation and `version` the extension version (`None` under Python). `reason` is `"explicit"` for a direct choice. In auto mode it is `"available"` when Rust is active or `"not-installed"` when the extension is missing. Read the properties without `await` on both clients.
 
 ---
 

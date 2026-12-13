@@ -1,0 +1,116 @@
+name: Native accelerator
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/benchmark_accelerator.py'
+      - 'native/**'
+      - 'pyproject.toml'
+      - 'tox.ini'
+      - 'uv.lock'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wheels:
+    name: Wheels (${{ matrix.os }}, CPython ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, python: '3.9'}
+          - {os: ubuntu-24.04, python: '3.14'}
+          - {os: ubuntu-24.04-arm, python: '3.13'}
+          - {os: windows-latest, python: '3.13'}
+          - {os: macos-latest, python: '3.13'}
+    defaults:
+      run:
+        # Expand the wheel and test globs on Windows too.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Build and install the pure Python wheel
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m pip install dist/nyansqlite-*-py3-none-any.whl pytest 'pytest-asyncio<2'
+
+      - name: Check both clients without the optional wheel
+        run: |
+          python -I - <<'PY'
+          import asyncio
+          from importlib.util import find_spec
+          import pytest
+          from nyansqlite import AcceleratorUnavailableError, NyanSQLite, NyanSQLiteAIO
+
+          assert find_spec("nyansqlite_native") is None
+
+          async def check():
+              for options in ({}, {"accelerator": "auto"}):
+                  with NyanSQLite(**options) as db:
+                      assert db.accelerator == "python"
+                  async with NyanSQLiteAIO(**options) as db:
+                      assert db.accelerator == "python"
+
+              for client in (NyanSQLite, NyanSQLiteAIO):
+                  with pytest.raises(AcceleratorUnavailableError):
+                      client(accelerator="rust")
+
+          asyncio.run(check())
+          PY
+          python -I -m pytest -q -rs tests/test_accelerator*.py
+
+      - name: Build and install the CPython 3.9 stable ABI wheel
+        working-directory: native
+        run: |
+          python -m pip install 'maturin==1.16.0'
+          maturin build --release --locked --interpreter python --out ../dist
+          python -m pip install --no-deps ../dist/nyansqlite_native-*-cp39-abi3-*.whl
+
+      - name: Check native selection and run parity tests against installed wheels
+        run: |
+          python -I - <<'PY'
+          import asyncio
+          import sys
+          from importlib.machinery import ExtensionFileLoader
+          from nyansqlite import NyanSQLite, NyanSQLiteAIO
+
+          async def check():
+              with NyanSQLite() as db:
+                  assert db.accelerator == "python"
+              async with NyanSQLiteAIO() as db:
+                  assert db.accelerator == "python"
+              assert "nyansqlite_native" not in sys.modules
+
+              for mode in ("auto", "rust"):
+                  with NyanSQLite(accelerator=mode) as db:
+                      assert db.accelerator == "rust"
+                  async with NyanSQLiteAIO(accelerator=mode) as db:
+                      assert db.accelerator == "rust"
+
+          asyncio.run(check())
+          assert any(
+              isinstance(module.__spec__.loader, ExtensionFileLoader)
+              for name, module in sys.modules.items()
+              if name.partition(".")[0] == "nyansqlite_native"
+          ), "Expected a compiled nyansqlite_native extension"
+          PY
+          python -I -m pytest -q -rs tests/test_accelerator*.py
+          python -I scripts/benchmark_accelerator.py

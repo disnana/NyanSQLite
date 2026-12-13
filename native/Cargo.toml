@@ -1,0 +1,13 @@
+[package]
+name = "nyansqlite-native"
+version = "0.1.0-alpha.1"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+name = "nyansqlite_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "=0.30.1", features = ["extension-module", "abi3-py39"] }

@@ -32,6 +32,7 @@ export default defineConfig({
                     { text: '一覧・集計とページ送り', link: '/read_options' },
                     { text: '大量の行の読み取り', link: '/streaming' },
                     { text: 'RC3 の主キー取得・受付制限・容量確認', link: '/scale_options' },
+                    { text: 'Rust アクセラレーター（開発版）', link: '/accelerator' },
                     { text: 'エラーハンドリング', link: '/error_handling' }
                 ]
             },
@@ -87,6 +88,7 @@ export default defineConfig({
                             { text: 'Lists, Aggregates & Pagination', link: '/en/read_options' },
                             { text: 'Streaming Reads', link: '/en/streaming' },
                             { text: 'RC3 key reads, admission and storage', link: '/en/scale_options' },
+                            { text: 'Rust accelerator (preview)', link: '/en/accelerator' },
                             { text: 'Error Handling', link: '/en/error_handling' }
                         ]
                     },

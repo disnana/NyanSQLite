@@ -2,6 +2,7 @@ import inspect
 import re
 import sys
 from pathlib import Path
+from typing import get_type_hints
 
 # Add src to path so we can import nyansqlite
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
@@ -263,6 +264,10 @@ def clean_signature(sig_str):
     s = re.sub(r': "([^"]+)"', r": \1", s)
 
     s = s.replace("NoneType", "None")
+    # Accelerator is an internal type alias. Show callers the allowed strings.
+    if "accelerator: Accelerator" in s:
+        modes = get_type_hints(nyansqlite.AcceleratorInfo)["requested"]
+        s = s.replace("accelerator: Accelerator", "accelerator: " + repr(modes).removeprefix("typing."))
     # Simplify common generic types
     s = re.sub(r"<CacheType\.[A-Z]+:\s*\'[a-z]+\'>", "CacheType", s)
     return s
@@ -319,7 +324,10 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
             "Use `async with` for `stream_many()`, `stream_query()`, `stream_select()` and `atomic()`. "
             "Access `registered_models()` and `db.backend` directly.\n\n"
         )
-    md += manual["backend"] + "\n\n---\n\n"
+    md += "## 接続のプロパティ\n\n" if lang == "ja" else "## Connection properties\n\n"
+    for name in ("backend", "accelerator", "accelerator_info"):
+        md += f"### `{name}`\n\n{manual[name]}\n\n"
+    md += "---\n\n"
 
     members = inspect.getmembers(cls_obj, predicate=lambda x: inspect.isfunction(x) or inspect.ismethod(x))
 
