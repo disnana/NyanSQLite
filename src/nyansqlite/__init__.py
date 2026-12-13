@@ -6,6 +6,7 @@ from .exceptions import (
     FieldNotFoundError,
     MigrationError,
     ModelNotRegisteredError,
+    NyanSQLiteError,
     QueryValidationError,
     SchemaMismatchError,
     SearchNotEnabledError,
@@ -19,6 +20,7 @@ __all__ = [
     "UniqueIndexed",
     "Searchable",
     "CompositeIndex",
+    "NyanSQLiteError",
     "FieldNotFoundError",
     "ModelNotRegisteredError",
     "SearchNotEnabledError",
@@ -29,4 +31,4 @@ __all__ = [
     "MigrationPlan",
     "MigrationStep",
 ]
-__version__ = "1.2.1"
+__version__ = "1.3.0rc1"

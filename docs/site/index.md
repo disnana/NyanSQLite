@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "NyanSQLite"
   text: "Pydanticネイティブ SQLiteラッパー"
-  tagline: "Pydanticモデルをそのままデータベーススキーマに。<br>型安全、高性能、全文検索対応。"
+  tagline: "Pydantic モデルを登録して、必要な行と列を SQLite から読み取れます。"
   image:
     src: /logo.svg
     alt: NyanSQLite Logo
@@ -13,20 +13,29 @@ hero:
       text: 今すぐ始める
       link: /guide
     - theme: alt
+      text: 1.3.0rc1 の変更点
+      link: /changelog
+    - theme: alt
       text: GitHub
       link: https://github.com/disnana/NyanSQLite
 
 features:
-  - title: "Pydanticネイティブ"
-    details: "Pydanticモデルを登録するだけでテーブルを自動生成。型ヒントをそのままスキーマとして活用できます。"
-  - title: "型安全なバリデーション"
-    details: "データの挿入・更新時にPydanticの強力なバリデーションが自動実行され、データの整合性を保証します。"
-  - title: "Djangoライクなクエリ"
-    details: "SQLを書かずに `name__like` や `age__gt` といった直感的なキーワード引数で複雑な検索が可能です。"
-  - title: "高性能な全文検索"
-    details: "SQLiteのFTS5をサポート。`Searchable` アノテーションを付けるだけで高速なテキスト検索を導入できます。"
-  - title: "自動シリアライズ"
-    details: "リストや辞書、datetime、Enumなどの複雑な型も自動的にJSONシリアライズして透過的に保存・取得できます。"
-  - title: "充実したドキュメント"
-    details: "日本語・英語のバイリンガルドキュメント。チュートリアルからベストプラクティスまで網羅しています。"
+  - title: "モデルを登録"
+    details: "型ヒントを使ってテーブルを作り、登録時に既存のスキーマと照合します。"
+    link: /guide
+  - title: "大量の行を読む"
+    details: "整数主キーの順に、検証済みのモデルや指定列の辞書を 1 件ずつ読み取れます。"
+    link: /streaming
+  - title: "絞り込みと全文検索"
+    details: "フィールドの条件や FTS5 を使って検索できます。必要な列だけを辞書で取得することもできます。"
+    link: /tutorial
+  - title: "非同期処理"
+    details: "NyanSQLiteAIO で読み書きとストリーム処理を行えます。"
+    link: /async
+  - title: "トランザクション"
+    details: "複数の変更をまとめて確定し、途中で失敗したときはロールバックできます。"
+    link: /transactions
+  - title: "スキーマ変更"
+    details: "列の変更や削除で読み書きに失敗したときの確認手順を紹介します。"
+    link: /error_handling
 ---

@@ -11,8 +11,13 @@ NyanSQLite が公開する例外は次のとおりです。
 | `SearchNotEnabledError` | 全文検索対象のないモデルで `search()` した |
 | `TableNameCollisionError` | 異なるモデルが同じテーブル名に対応した |
 | `SchemaMismatchError` | 既存テーブルと登録するモデルのスキーマが異なる |
+| `MigrationError` | 移行の実行条件やバックアップ先に問題がある |
+
+[ストリーミング](./streaming) で不正なページ指定、主キー型、列リストを使うと `QueryValidationError`、別スレッドや別タスクで反復すると `RuntimeError` になります。主キー定義と実テーブルの不一致は `SchemaMismatchError` です。[登録後の列変更](./error_handling) は参照時にバックエンドの例外になることがあります。
 
 モデルの入力・更新値の検証には Pydantic の `ValidationError` が使われます。SQLite 自体のエラーは APSW または `sqlite3` の例外として届き、`NyanSQLiteError` には包まれません。
+
+1.3.0rc1（リリース候補）では、以下のように例外の基底クラスをパッケージから直接読み込めます。1.2.1 でも動くコードには `from nyansqlite.exceptions import NyanSQLiteError` を使います。
 
 ```python
 from pydantic import ValidationError

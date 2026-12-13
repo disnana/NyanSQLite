@@ -1,6 +1,8 @@
 # Encryption Guide (Planned)
 
-Currently, NyanSQLite v1.0.x does not include native support for transparent database encryption.
+NyanSQLite 1.3.0rc1 does not include transparent database encryption.
+
+Use Python 3.10+ and `nyansqlite[encryption]` for the application-side example below. On Python 3.9, this extra does not install `cryptography`.
 
 ## Current Status
 
@@ -8,7 +10,7 @@ NyanSQLite uses standard SQLite database files (within the scope of APSW's capab
 
 ### Security Alternatives
 
-If you need to store sensitive data, consider encrypting the data at the application level before passing it to the model fields.
+This example encrypts one field in the application. It uses an in-memory database and a temporary key. To persist this data, keep the key separate from the database and verify that you can decrypt the value after restarting.
 
 ```python
 from cryptography.fernet import Fernet
@@ -23,7 +25,11 @@ class SecretData(BaseModel):
 
 # Encrypt and save data
 token = cipher.encrypt(b"my-secret-value").decode()
-db.insert(SecretData(id=1, encrypted_payload=token))
+with NyanSQLite(":memory:") as db:
+    db.register(SecretData)
+    db.insert(SecretData(id=1, encrypted_payload=token))
+    stored = db.get(SecretData, id=1)
+    assert cipher.decrypt(stored.encrypted_payload.encode()) == b"my-secret-value"
 ```
 
 ## Roadmap

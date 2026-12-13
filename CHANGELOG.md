@@ -1,5 +1,41 @@
 # CHANGELOG
 
+## [1.3.0rc1] - 2026-12-13
+
+Install this [release candidate](https://pypi.org/project/nyansqlite/1.3.0rc1/) with `python -m pip install "nyansqlite==1.3.0rc1"` in a separate environment. Use `python -m pip install nyansqlite` in a fresh environment for the stable version.
+
+This release candidate adds streaming reads to both clients. Existing `query()` and `select()` calls still return lists. Upgrading from 1.2.1 with the same models requires no data conversion.
+
+### New features and options
+
+| Use case | API or option | Behavior |
+| --- | --- | --- |
+| Validate complete records | `stream_query(Model, ...)` | Validates a page of Pydantic models before yielding its first row. |
+| Export selected columns | `stream_select(Model, fields, ...)` | Yields decoded dictionaries. Pass a nonempty list of distinct field names. Include the key explicitly to return it. |
+| Set page size and order | `page_size=128`, `desc=False` | Fetch 1–1,024 rows per page in integer primary key order. Set `desc=True` for descending order. |
+| Cap the total output | `limit=None` | All matches by default. A nonnegative integer applies across pages. Zero skips the table read. |
+| Catch library errors | `from nyansqlite import NyanSQLiteError` | The `nyansqlite.exceptions` import still works. Pydantic and SQLite errors remain separate. |
+
+Both streams require a registered model with one integer primary key. Use `with` and `for`, or `async with` and `async for` in one task. The pages share one snapshot. Leave the block promptly, including after `break`. Long reads can delay WAL checkpoints. Use `query()` or `select()` for custom ordering or offsets.
+
+### Fixes and upgrade notes
+
+- Fixed a descending page boundary in the preview streams. SQLite permits NULL in some existing columns declared `INTEGER PRIMARY KEY DESC`. Both streams raise `SchemaMismatchError` if a matching NULL key falls within the requested result, even after a full page.
+- Qualified model columns in generated SQL. After a column is renamed or dropped, SQLite’s double-quoted string compatibility (DQS) could return the column name as a literal or match the wrong rows, including on updates and deletes. Referencing a missing ordinary column now raises a backend error. The SQL passed to `execute_raw()` and the connection’s DQS settings are unchanged.
+- Check explicit `rowid`, `oid` and `_rowid_` columns in the same transaction as the operation. A missing alias raises `SchemaMismatchError` to prevent access to the hidden SQLite row ID. Finish active reads before schema changes and use `register()` to check the whole model.
+- Preserved the requested keys in `select()` dictionaries under different column naming PRAGMAs. Disambiguated `search()` when an ordinary column shares a name with an FTS5 hidden column.
+- Fixed the async read benchmarks on Python 3.9. The client now opens inside the event loop that runs the benchmark.
+
+### Optional dependencies
+
+Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[all]`. All three extras remain available. JSON storage and decoding are unchanged. If your application imports `orjson`, declare it directly and check its version against the advisories for 3.13.0.
+
+[PYSEC-2026-4403](https://osv.dev/vulnerability/PYSEC-2026-4403) · [PYSEC-2026-4404](https://osv.dev/vulnerability/PYSEC-2026-4404) · [PYSEC-2026-4405](https://osv.dev/vulnerability/PYSEC-2026-4405) · [PYSEC-2026-4406](https://osv.dev/vulnerability/PYSEC-2026-4406)
+
+[Streaming examples](docs/en/guide/streaming.md) · [Handling schema changes](docs/en/guide/error_handling.md) · [Exceptions](docs/en/guide/exceptions.md)
+
+---
+
 ## [1.2.1] - 2026-12-09
 
 ### 🚀 Performance
@@ -164,6 +200,67 @@
 ---
 
 # 更新履歴
+
+## [1.3.0rc1] - 2026-12-13
+
+[リリース候補](https://pypi.org/project/nyansqlite/1.3.0rc1/) は専用の仮想環境で `python -m pip install "nyansqlite==1.3.0rc1"` と指定します。安定版は新しい環境で `python -m pip install nyansqlite` を実行してください。
+
+同期・非同期で大量の行を順に処理できるようになりました。既存の `query()` と `select()` は引き続きリストを返します。1.2.1 と同じモデルを使う場合、更新に伴うデータ変換は不要です。
+
+### 新機能とオプション
+
+| 用途 | API・オプション | 動作 |
+| --- | --- | --- |
+| レコード全体の検証 | `stream_query(Model, ...)` | ページごとに全行を Pydantic で検証してからモデルを1件ずつ返します。 |
+| 指定列の出力 | `stream_select(Model, fields, ...)` | 指定列を復号した辞書を返します。列名は重複のない空でないリストで渡し、主キーが必要なら明示します。 |
+| ページ幅と順序の指定 | `page_size=128`、`desc=False` | 整数主キー順に1〜1,024行ずつ取得します。`desc=True` で降順になります。 |
+| 総件数の制限 | `limit=None` | 既定は全件です。0以上の整数で全ページの合計を制限し、0なら表の読み取りを省きます。 |
+| ライブラリ固有例外の捕捉 | `from nyansqlite import NyanSQLiteError` | 従来の `nyansqlite.exceptions` からの読み込みも利用できます。Pydantic と SQLite の例外は別に扱います。 |
+
+両ストリームとも単一の整数主キーを持つ登録済みモデルが対象です。同期版は `with` と `for`、非同期版は同じタスクで `async with` と `async for` を使います。全ページで同じスナップショットを保持するため、長時間の走査は WAL のチェックポイントを遅らせる場合があります。`break` 後も速やかにブロックを抜けてください。任意の並べ替えや `offset` には `query()` または `select()` を使います。
+
+### 修正と移行時の注意
+
+- 開発版の降順ストリームで、既存の `INTEGER PRIMARY KEY DESC` 列に格納された NULL をページ境界で読み飛ばす問題を修正しました。絞り込みと件数制限の対象に NULL キーがあれば、どちらのストリームも `SchemaMismatchError` になります。
+- モデルから生成する SQL で列をテーブル名付きで参照します。登録後に列を削除・改名すると SQLite の二重引用符付き文字列互換機能（DQS）が列名を文字列として扱い、誤った値を返したり更新・削除の対象を取り違えたりする問題を修正しました。欠落した通常列の参照はバックエンドの例外になります。`execute_raw()` の SQL と接続の DQS 設定は変えません。
+- `rowid`、`oid`、`_rowid_` という実列の存在を操作と同じトランザクションで確認します。消えていれば暗黙の行 ID との取り違えを防ぐため `SchemaMismatchError` になります。スキーマを変更する前に読み取りを終え、モデル全体を `register()` で再確認してください。
+- 列名表示の PRAGMA を変更しても `select()` の辞書のキーを指定どおりに保ちます。`search()` で通常列と FTS5 の隠し列が同名の場合にも検索対象を区別します。
+- Python 3.9 で非同期読み取りのベンチマークが失敗する問題を修正しました。計測に使うイベントループ内でクライアントを作成します。
+
+### オプションの依存関係
+
+本体が使っていない `orjson` を `[speed]`、`[dev]`、`[all]` の直接依存から外しました。3つの追加オプションと JSON の保存・読み取り方法は従来どおりです。アプリケーションで `orjson` を使う場合は直接依存に追加し、利用する版を 3.13.0 に関するセキュリティ情報と照合してください。
+
+[PYSEC-2026-4403](https://osv.dev/vulnerability/PYSEC-2026-4403) · [PYSEC-2026-4404](https://osv.dev/vulnerability/PYSEC-2026-4404) · [PYSEC-2026-4405](https://osv.dev/vulnerability/PYSEC-2026-4405) · [PYSEC-2026-4406](https://osv.dev/vulnerability/PYSEC-2026-4406)
+
+[ストリーミングの実行例](docs/ja/guide/streaming.md) · [スキーマ変更時の対処](docs/ja/guide/error_handling.md) · [例外一覧](docs/ja/guide/exceptions.md)
+
+---
+
+## [1.2.1] - 2026-12-09
+
+### 🚀 パフォーマンス
+- 小さい非同期読み取りを高速化しました。
+
+### セキュリティ
+- 開発用の追加依存から `tox` を分離し、ロックファイルから脆弱な `filelock` を除きました。CI の `tox` は修正版の `filelock` を使います。
+
+---
+
+## [1.2.0] - 2026-11-19
+
+### ✨ 追加
+- `migrate()` と `plan_migration()`(同期・非同期)を追加しました。モデルを変更したあと、既存のテーブルをモデルに合わせます。カラムの追加は、そのまま実行します。カラムの削除、型の変更、NOT NULL の追加には `allow_destructive=True` が必要です。1回の移行は1つのトランザクションで実行し、失敗すると元に戻ります。`plan_migration()` にも `fill=` を渡せます。
+- テーブルを作り直すときは、入れ替える前に、コピーした値が新しいカラムの型に収まっているかを確認します。整数の主キーを持たないテーブルでは、`rowid` を引き継ぎます。
+- モデルに `__nyan_renames__ = {"新しい名前": "古い名前"}` を書くと、値を引き継いでカラム名を変更できます。`fill={"カラム名": 値 または 関数(row)}` で、新しいカラムや型を変えるカラムの値を指定できます。どちらも、移行済みのカラムには何もしないので、起動時のコードに残したままでも再実行できます。
+- `register(model, on_mismatch="migrate")` で、登録の前に `migrate()` を実行します。既定の `"error"` は、これまでどおり止まります。
+- `backup=True`(またはパス)で、移行が何かを変更する前に、`VACUUM INTO` でデータベースファイルをコピーします。既定ではバックアップを取りません。
+- `MigrationError`、`MigrationPlan`、`MigrationStep` を公開しました。
+
+### 🔧 変更
+- `SchemaMismatchError` のメッセージに、`plan_migration()` と `migrate()` を案内する文を加えました。`register()` は、既定では既存のテーブルを変更しません。
+
+---
 
 ## [1.1.7] - 2026-11-17
 

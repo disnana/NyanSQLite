@@ -1,6 +1,8 @@
 ﻿# 暗号化ガイド（計画中）
 
-現在、NyanSQLite v1.0.x 系では、透過的なデータベース暗号化のネイティブサポートは含まれていません。
+NyanSQLite 1.3.0rc1 はデータベースファイルの透過的暗号化に対応していません。
+
+以下のアプリ側の暗号化例にはPython 3.10以上と `nyansqlite[encryption]` を使用してください。Python 3.9では、このextraは `cryptography` をインストールしません。
 
 ## 現在の状況
 
@@ -8,7 +10,7 @@ NyanSQLiteは標準の SQLite データベースファイル（または APSW �
 
 ### セキュリティの代替案
 
-機密データを保存する必要がある場合は、アプリケーション側でデータを暗号化した後、その値をモデルのフィールドに渡すことを検討してください。
+下の例ではアプリケーション側で1つの列だけ暗号化します。一時鍵を使うため、この例はメモリ内で完結させています。永続化する場合は鍵を DB と別に保管し、再起動後に同じ鍵で復号できることを検証してください。
 
 ```python
 from cryptography.fernet import Fernet
@@ -23,7 +25,11 @@ class SecretData(BaseModel):
 
 # データを暗号化して保存
 token = cipher.encrypt(b"my-secret-value").decode()
-db.insert(SecretData(id=1, encrypted_payload=token))
+with NyanSQLite(":memory:") as db:
+    db.register(SecretData)
+    db.insert(SecretData(id=1, encrypted_payload=token))
+    stored = db.get(SecretData, id=1)
+    assert cipher.decrypt(stored.encrypted_payload.encode()) == b"my-secret-value"
 ```
 
 ## ロードマップ

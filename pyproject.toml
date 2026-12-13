@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nyansqlite"
 dynamic = ["version"]
-description = "A dict-like SQLite wrapper with APSW for instant persistence and memory caching"
+description = "A SQLite wrapper for Pydantic models with synchronous and asynchronous queries, projections and streaming"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.9"
@@ -15,12 +15,12 @@ authors = [
 keywords = [
     "sqlite",
     "apsw",
-    "dict",
+    "pydantic",
     "database",
     "persistence",
-    "cache",
-    "key-value",
-    "nosql"
+    "asyncio",
+    "fts5",
+    "streaming"
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -46,7 +46,6 @@ dependencies = [
 # Performance related optional deps
 speed = [
     "lru-dict>=1.3.0",
-    "orjson>=3.9.10",
     "nanalib>=0.1.0",
 ]
 encryption = [
@@ -72,7 +71,6 @@ dev = [
     "cryptography>=50.0.1; python_version >= '3.10'",
     "validkit-py>=1.0.0",
     "lru-dict>=1.3.0",
-    "orjson>=3.9.10",
     "nanalib>=0.1.0",
     "google-re2>=1.1",
     "google-re2==1.1.20240702; python_version <= '3.9'",
@@ -81,7 +79,6 @@ dev = [
 # Install all optional runtime features
 all = [
     "lru-dict>=1.3.0",
-    "orjson>=3.9.10",
     "cryptography>=50.0.1; python_version >= '3.10'",
     "validkit-py>=1.0.0",
     "pydantic>=2.0.0",

@@ -46,11 +46,10 @@ async def test_projection_keeps_decoding_and_column_name_semantics(backend, tmp_
         assert list(rows[0]) == list(expected)
         assert await db.select(ProjectedRecord, fields, id=2) == []
 
-        # The historical mapping uses exact cursor column names. Qualifying
-        # those names makes the requested unqualified field names absent.
+        # Explicit aliases keep the model field names independent of PRAGMAs.
         await db.execute_raw("PRAGMA short_column_names = OFF")
         await db.execute_raw("PRAGMA full_column_names = ON")
-        assert await db.select(ProjectedRecord, fields, id=1) == [dict.fromkeys(expected)]
+        assert await db.select(ProjectedRecord, fields, id=1) == [expected]
 
 
 @pytest.mark.parametrize("strict", [False, True])

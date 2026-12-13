@@ -16,13 +16,6 @@ ignore = true
 reason = "Python <3.11-only dev/optional resolution; patched versions require Python 3.11+"
 
 [[PackageOverrides]]
-name = "orjson"
-version = "3.11.5"
-ecosystem = "PyPI"
-ignore = true
-reason = "Python <3.11-only dev/optional resolution; patched versions require Python 3.11+"
-
-[[PackageOverrides]]
 name = "pytest"
 version = "8.4.2"
 ecosystem = "PyPI"

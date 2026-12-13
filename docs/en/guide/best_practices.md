@@ -6,27 +6,27 @@ A comprehensive guide for using NyanSQLite effectively in production environment
 
 ### Use `insert_many` for Bulk Inserts
 
-Bulk inserting with `insert_many` is drastically faster than calling `insert` individually. NyanSQLite automatically handles transactions and optimal data chunking.
+Pass a list of one model type to `insert_many()` to save per-row commits. Split large lists in your application to limit memory. Wrap all batches in `atomic()` if they must roll back together.
 
 ```python
 # ✅ Best Practice: Bulk Insert
-users = [User(id=i, name=f"User{i}") for i in range(1000)]
+users = [User(id=i, username=f"User{i}") for i in range(1000)]
 db.insert_many(users)
 ```
 
 ### Leveraging Indexes
 
-Annotate fields that are frequently used in `query` calls with `Indexed[T]`. This creates a B-tree index, making searches significantly faster.
+For frequent filters that match a small share of rows, try a B-tree index with `Indexed[T]`. Measure read time alongside write time and file size.
 
 ```python
 class User(BaseModel):
     id: int
-    username: Indexed[str]  # Searches by username will be fast
+    username: Indexed[str]
 ```
 
 ### Proper Use of Full-Text Search
 
-For searching through large amounts of text, use `Searchable[str]` to create an FTS5 index. It is much faster than standard `LIKE` queries.
+Use `Searchable[str]` to create an FTS5 index for token or phrase searches. Results can differ from substring matches with `LIKE`. Test representative text and search terms in the target language.
 
 ```python
 class Article(BaseModel):
@@ -34,15 +34,19 @@ class Article(BaseModel):
     body: Searchable[str]
 ```
 
+### Choose the validation scope and snapshot lifetime
+
+For a consistent full scan, try [streaming reads](streaming.md) in 1.3.0rc1 (release candidate). Choose `stream_query()` when you need whole-model validation or `stream_select()` when dictionaries let you skip large columns. For a small list view, `query()` or `select()` with a `limit` keeps the read short.
+
 ## Security
 
 ### Automatic Parameterization
 
-Methods like `query`, `get`, and `delete` in NyanSQLite use parameterized queries (prepared statements) internally. This automatically protects against SQL injection attacks.
+Use keyword filters in `query()`, `get()` and `delete()`. With `execute_raw()`, use `?` placeholders for values and pass those values separately.
 
 ### Data Integrity
 
-Using Pydantic models ensures the type safety of data stored in your database. Define detailed type hints and validation rules (like `Field`) in your models whenever possible.
+Define constraints with `Field` to validate input when creating Pydantic models. Consider `ConfigDict(validate_assignment=True)` if your application assigns new values after construction.
 
 ## Operations and Maintenance
 
@@ -52,11 +56,10 @@ Frequent deletions can leave empty space (fragmentation) within the SQLite datab
 
 ### Backups
 
-NyanSQLite (via APSW) supports safely backing up a running database.
+Create a consistent copy of committed data with SQLite’s `VACUUM INTO`. Finish any streams and transactions first and choose a new file path.
 
 ```python
-# Use the underlying connection object to perform a backup
-db.backend().backup("backup.db")
+db.execute_raw("VACUUM INTO ?", ("backup.db",))
 ```
 
 ## Design Patterns

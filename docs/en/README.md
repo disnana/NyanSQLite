@@ -2,6 +2,8 @@
 
 A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly as database schemas, providing type safety and high performance.
 
+[Changes and options in 1.3.0rc1](../../CHANGELOG.md) · [Choosing between models and selected columns](guide/streaming.md)
+
 ## Table of Contents
 
 - [Concept](#concept)
@@ -11,13 +13,14 @@ A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly
   - [Tutorial](guide/tutorial.md)
   - [Validation](guide/validation.md)
   - [Async Support](guide/async.md)
+  - [Streaming Reads](guide/streaming.md)
   - [Transactions](guide/transactions.md)
   - [Error Handling](guide/error_handling.md)
   - [Performance](guide/performance.md)
   - [Best Practices](guide/best_practices.md)
   - [Encryption](guide/encryption.md)
   - [Exceptions](guide/exceptions.md)
-- [API Reference](api.md)
+- [API Reference](api/nyansqlite.md)
 
 ---
 
@@ -38,21 +41,29 @@ Traditional database solutions require learning SQL, managing connections, and h
 
 ### Design Principles
 
-1. **Instant Persistence**: Every write operation is immediately persisted to SQLite.
-2. **Thread Safe**: Protected by `threading.Lock` for safe concurrent access.
+1. Writes inside `atomic()` commit with the outer transaction.
+2. The sync client serializes connection access with `threading.RLock`. The async client uses async locks within one event loop.
 3. **Zero Config**: Sensible defaults optimized for performance (WAL mode, etc.).
 
 ---
 
 ## Installation
 
+To install the stable version in a fresh virtual environment, run the following command.
+
 ```bash
-pip install nyansqlite
+python -m pip install nyansqlite
 ```
 
-**Requirements:**
-- Python 3.9+
-- Pydantic 2.0+
+Use Python 3.9 or later. The standard install includes `apsw>=3.40.0.0` and `pydantic>2.0.0`.
+
+To try the **1.3.0rc1 release candidate (2026-12-13)**, pin its version in a separate virtual environment.
+
+```bash
+python -m pip install "nyansqlite==1.3.0rc1"
+```
+
+Existing 1.2.1 models require no data conversion. Try `register()` on a copy of your existing database to check the schema. If your application imports `orjson`, declare it directly.
 
 ---
 
@@ -73,7 +84,7 @@ class Article(BaseModel):
     views: int = 0
 
 # 2. Initialize DB & Register model
-db = NyanSQLite("blog.db")
+db = NyanSQLite(":memory:")
 db.register(Article)
 
 # 3. Insert data
@@ -104,11 +115,12 @@ For more detailed information, please refer to the following guides:
 - **[Tutorial](guide/tutorial.md)**: Extended examples including multiple tables and advanced features.
 - **[Validation](guide/validation.md)**: Schema validation and data handling with Pydantic.
 - **[Async Support](guide/async.md)**: Using NyanSQLite in asynchronous environments.
+- **[Streaming Reads](guide/streaming.md)** — Iterate over models or selected fields in 1.3.0rc1 (release candidate).
 - **[Transactions](guide/transactions.md)**: Ensuring data integrity and optimizing bulk writes.
 - **[Error Handling](guide/error_handling.md)**: Handling exceptions and troubleshooting.
 - **[Performance](guide/performance.md)**: Tuning NyanSQLite for maximum speed.
 - **[Best Practices](guide/best_practices.md)**: Recommended patterns for production use.
-- **[Encryption](guide/encryption.md)**: Securing your data at rest.
+- **[Encryption](guide/encryption.md)** — Encrypt individual fields in your application. The library has no built-in encryption layer.
 - **[Exceptions](guide/exceptions.md)**: Complete exception class reference.
 
 ---
@@ -117,4 +129,4 @@ For more detailed information, please refer to the following guides:
 
 Complete documentation for all classes and methods.
 
-- **[NyanSQLite](api/NyanSQLite.md)**
+- **[NyanSQLite](api/nyansqlite.md)**

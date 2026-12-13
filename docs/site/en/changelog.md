@@ -4,6 +4,42 @@ outline: [2, 3]
 
 # CHANGELOG
 
+## [1.3.0rc1] - 2026-12-13
+
+Install this [release candidate](https://pypi.org/project/nyansqlite/1.3.0rc1/) with `python -m pip install "nyansqlite==1.3.0rc1"` in a separate environment. Use `python -m pip install nyansqlite` in a fresh environment for the stable version.
+
+This release candidate adds streaming reads to both clients. Existing `query()` and `select()` calls still return lists. Upgrading from 1.2.1 with the same models requires no data conversion.
+
+### New features and options
+
+| Use case | API or option | Behavior |
+| --- | --- | --- |
+| Validate complete records | `stream_query(Model, ...)` | Validates a page of Pydantic models before yielding its first row. |
+| Export selected columns | `stream_select(Model, fields, ...)` | Yields decoded dictionaries. Pass a nonempty list of distinct field names. Include the key explicitly to return it. |
+| Set page size and order | `page_size=128`, `desc=False` | Fetch 1–1,024 rows per page in integer primary key order. Set `desc=True` for descending order. |
+| Cap the total output | `limit=None` | All matches by default. A nonnegative integer applies across pages. Zero skips the table read. |
+| Catch library errors | `from nyansqlite import NyanSQLiteError` | The `nyansqlite.exceptions` import still works. Pydantic and SQLite errors remain separate. |
+
+Both streams require a registered model with one integer primary key. Use `with` and `for`, or `async with` and `async for` in one task. The pages share one snapshot. Leave the block promptly, including after `break`. Long reads can delay WAL checkpoints. Use `query()` or `select()` for custom ordering or offsets.
+
+### Fixes and upgrade notes
+
+- Fixed a descending page boundary in the preview streams. SQLite permits NULL in some existing columns declared `INTEGER PRIMARY KEY DESC`. Both streams raise `SchemaMismatchError` if a matching NULL key falls within the requested result, even after a full page.
+- Qualified model columns in generated SQL. After a column is renamed or dropped, SQLite’s double-quoted string compatibility (DQS) could return the column name as a literal or match the wrong rows, including on updates and deletes. Referencing a missing ordinary column now raises a backend error. The SQL passed to `execute_raw()` and the connection’s DQS settings are unchanged.
+- Check explicit `rowid`, `oid` and `_rowid_` columns in the same transaction as the operation. A missing alias raises `SchemaMismatchError` to prevent access to the hidden SQLite row ID. Finish active reads before schema changes and use `register()` to check the whole model.
+- Preserved the requested keys in `select()` dictionaries under different column naming PRAGMAs. Disambiguated `search()` when an ordinary column shares a name with an FTS5 hidden column.
+- Fixed the async read benchmarks on Python 3.9. The client now opens inside the event loop that runs the benchmark.
+
+### Optional dependencies
+
+Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[all]`. All three extras remain available. JSON storage and decoding are unchanged. If your application imports `orjson`, declare it directly and check its version against the advisories for 3.13.0.
+
+[PYSEC-2026-4403](https://osv.dev/vulnerability/PYSEC-2026-4403) · [PYSEC-2026-4404](https://osv.dev/vulnerability/PYSEC-2026-4404) · [PYSEC-2026-4405](https://osv.dev/vulnerability/PYSEC-2026-4405) · [PYSEC-2026-4406](https://osv.dev/vulnerability/PYSEC-2026-4406)
+
+[Streaming examples](./streaming) · [Handling schema changes](./error_handling) · [Exceptions](./exceptions)
+
+---
+
 ## [1.2.1] - 2026-12-09
 
 ### 🚀 Performance
@@ -65,24 +101,30 @@ outline: [2, 3]
 ## [1.1.5] - 2026-09-26
 
 ### 🚀 Performance
-- Prepare field-specific decoders and the update validation route at registration. In a local paired conversion benchmark on 20,000 rows with scalar, datetime, and list fields, median time fell from 0.194 to 0.166 seconds.
-- Cached type inspection while decoding rows. In a local 10,000-row benchmark, median query time fell from 0.098 to 0.068 seconds (sync) and from 0.108 to 0.074 seconds (async).
-- Bound `LIMIT` and `OFFSET` as SQL parameters. In a local 1,000-query pagination benchmark, median time fell from 0.0341 to 0.0315 seconds.
-- Removed unused JSON conversion in `__in` filters. Building 500 filters of 1,000 integers fell from 0.138 to 0.091 seconds locally.
+- Prepared field-specific SQLite decoders and the update validation route when a model is registered. In a paired local Python 3.11 benchmark converting 20,000 rows with scalar, datetime, and list fields, median conversion time fell from 0.194 to 0.166 seconds; scalar-only rows were effectively unchanged.
+- Reduced repeated type inspection while converting SQLite rows to Pydantic models. In a local Python 3.11 benchmark reading 10,000 rows with scalar, datetime, and list fields, median query time fell from 0.098 to 0.068 seconds (sync) and from 0.108 to 0.074 seconds (async).
+- Bound `LIMIT` and `OFFSET` as SQL parameters so paginated queries can reuse the same statement shape. In a local 1,000-query pagination benchmark, median time fell from 0.0341 to 0.0315 seconds.
+- Removed an unused whole-collection JSON conversion from `__in` filters. Building 500 filters with 1,000 integer values each fell from 0.138 to 0.091 seconds in a local benchmark.
 
 ### 🐞 Fixed
-- Updated documentation dependencies to address known vulnerabilities and limited the optional `cryptography` dependency to a fixed release on Python 3.10+.
-- Protected in-flight SQLite calls after async cancellation and rolled back open transactions; sync transactions also roll back on interruptions.
-- `update()` now validates changed values, with affected-row validation for models that have custom validators or configuration.
-- `register()` now raises `SchemaMismatchError` when an existing table's columns, types, primary key, nullability, or FTS searchable columns differ from the model.
-- Adding full-text search to an existing table now indexes existing rows immediately.
+- Refreshed the documentation build dependencies to remove high-severity audit findings. The optional `cryptography` dependency now requires Python 3.10+ and a security-fixed release; the core package continues to support Python 3.9.
+- Kept the async connection locked until an in-flight SQLite call finishes after cancellation, and rolled back open `atomic()` transactions when cancelled.
+- Rolled back synchronous `atomic()` transactions on interruptions as well as ordinary exceptions.
+- `update()` now validates changed fields before writing. Models with custom validators or configuration validate each affected row inside the transaction, so a failed multi-row update leaves every row unchanged.
+- `register()` now reports incompatible existing columns, types, primary keys, nullability, or FTS searchable columns immediately with `SchemaMismatchError` instead of failing on a later write or silently reusing stale FTS definitions.
+- Adding full-text search to an existing table now indexes its existing rows, so they appear in search results immediately.
+
+### 🧪 Tests
+- Added parity tests for prepared decoders, including strict and warning behavior on malformed data.
+- Added regression coverage for cancellation, transaction isolation, pagination parameters, and unhashable `Annotated` metadata.
+- Added sync and async regression coverage for invalid updates, multi-row rollback, table schema drift, and FTS column drift.
 
 ### 📚 Docs
-- Corrected the error and exception guides, backup example, projection advice, batched async reads, and continuation-based pagination.
+- Replaced the published error and exception guides that described a different library, corrected the backup example, and documented projection, batched async reads, and continuation-based pagination.
 
 ### ⚠️ Compatibility
-- On Python 3.9, the `encryption`, `all`, and `dev` extras no longer install `cryptography`. Core Python 3.9 support remains.
-- Invalid partial updates now raise Pydantic `ValidationError`. Incompatible existing tables raise `SchemaMismatchError` on registration; migrate them explicitly.
+- On Python 3.9, the `encryption`, `all`, and `dev` extras no longer install `cryptography`. Use Python 3.10+ for the documented application-side encryption example.
+- Invalid partial updates now raise Pydantic `ValidationError`. Registering an incompatible existing table now raises `SchemaMismatchError`; migrate the table explicitly before registering the changed model.
 
 ---
 

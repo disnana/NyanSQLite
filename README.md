@@ -28,16 +28,34 @@ NyanSQLiteは、Pydanticモデルをそのままデータベーススキーマ�
 | **複雑な型を透過的に処理** | dict や list を JSON で保存、自動で Python オブジェクトに戻す |
 | **パフォーマンス最適化** | WAL モード、バッチ処理による高速化 |
 
+### 1.3.0rc1 の変更点（リリース候補、2026-12-13）
+
+安定版 1.2.1 からの変更点をまとめました。
+
+| 目的・変更 | API・オプション | 選び方・移行時の注意 |
+| --- | --- | --- |
+| 全項目の検証・集計 | [`stream_query()`](docs/ja/guide/streaming.md) | Pydantic モデルを1件ずつ受け取る。 |
+| 指定列の出力 | [`stream_select()`](docs/ja/guide/streaming.md) | `fields` の列だけを辞書で取得。モデル全体の検証は省く。 |
+| 共通の読み取り設定 | `page_size=128`、`desc=False`、`limit=None` | 1〜1,024行ずつ整数主キー順に取得。`desc=True` で降順、`limit` で総件数を指定。 |
+| 列名の取り違えを防止 | [生成 SQL と FTS5](docs/ja/guide/error_handling.md) | 欠落列の参照は例外。辞書のキーや同名の検索列も区別。 |
+| 例外処理 | [`NyanSQLiteError`](docs/ja/guide/exceptions.md) | `nyansqlite` から直接読み込み可能。従来の読み込みも有効。 |
+| 追加依存 | `[speed]`、`[dev]`、`[all]` | 本体が使わない `orjson` を除外。直接使うアプリは依存に明示。 |
+
+両ストリームには単一の整数主キーが必要です。少数の行や任意の並べ替えには従来の `query()` と `select()` が使えます。[変更履歴と移行時の注意](CHANGELOG.md#更新履歴)
+
 ### 📦 インストール
 
+Python 3.9 以上で利用できます。新しい仮想環境で安定版をインストールすると `apsw>=3.40.0.0` と `pydantic>2.0.0` が入ります。
+
 ```bash
-pip install nyansqlite
+python -m pip install nyansqlite
 ```
 
-Pydantic v2が必須です：
+[リリース候補 1.3.0rc1](https://pypi.org/project/nyansqlite/1.3.0rc1/) を試す場合は、別の仮想環境で次のようにバージョンを指定します。
 
 ```bash
-pip install "pydantic>=2.0"
+python -m pip install "nyansqlite==1.3.0rc1"
+python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc1
 ```
 
 ### ⚡ 5分クイックスタート
@@ -55,14 +73,14 @@ class Article(BaseModel):
     views: int = 0
 
 # 2️⃣ DB初期化＆テーブル作成
-db = NyanSQLite("blog.db")
+db = NyanSQLite(":memory:")
 db.register(Article)
 
 # 3️⃣ データ挿入
 db.insert(Article(
     id=1,
     author="neko",
-    title="SQLiteを使いこなそう",
+    title="SQLite 入門",
     body="NyanSQLiteで簡単にデータ管理ができます。"
 ))
 
@@ -77,24 +95,47 @@ for hit in results:
 db.close()
 ```
 
+### 大量の行を読み取る
+
+1.3.0rc1 で上の例の `db.close()` の直前に追加してください。1回の走査では全ページが同じスナップショットを共有します。
+
+```python
+with db.stream_query(Article, author="neko", page_size=128) as rows:
+    for article in rows:
+        print(article.title)
+
+with db.stream_select(Article, ["title"], desc=True, limit=10) as rows:
+    for row in rows:
+        print(row["title"])
+```
+
+走査が終わったら、速やかにブロックを抜けてください。`NyanSQLiteAIO` では `async with` と `async for` を使います。
+
+[同期・非同期の実行例と WAL の注意点](docs/ja/guide/streaming.md) · [API](docs/ja/api/nyansqlite.md) · [ベストプラクティス](docs/ja/guide/best_practices.md)
+
 ### ⚙️ コンストラクタオプション
 
 ```python
 db = NyanSQLite(
     path=":memory:",              # DBファイルのパス（デフォルト：インメモリ）
     wal=True,                     # WALモード有効化（デフォルト：True）
-    strict_deserialization=False  # 厳格なデータ検証（デフォルト：False）
+    strict_deserialization=False,  # 不正な JSON・日時を例外にするか
+    statement_cache_size=None,     # SQL 文のキャッシュ件数。None でバックエンドの既定値
 )
 ```
 
 ### 🔍 クエリ演算子リファレンス
 
+前の節で開いた `db` に、クイックスタートの `Article` を登録します。
+
 ```python
+db.register(Article)
+
 # 完全一致
 db.query(Article, author="neko")
 
 # 演算子フィルタ
-db.query(Article, 
+db.query(Article,
     views__gt=10,           # >
     views__gte=10,          # >=
     views__lt=100,          # <
@@ -120,6 +161,7 @@ db.query(Article,
 db.query(Article,
     author__is_null=False,
 )
+db.close()
 ```
 
 ### 🎯 実装例：ゲームのプレイヤーシステム
@@ -127,6 +169,7 @@ db.query(Article,
 ```python
 from datetime import datetime
 from pydantic import BaseModel
+from nyansqlite import Indexed, NyanSQLite
 
 class Player(BaseModel):
     __nyan_primary_key__ = "player_id"
@@ -136,7 +179,7 @@ class Player(BaseModel):
     score: int = 0
     created_at: datetime
 
-db = NyanSQLite("game.db")
+db = NyanSQLite(":memory:")
 db.register(Player)
 
 # バッチ登録（大量データが高速）
@@ -158,48 +201,20 @@ db.update(Player, where={"player_id": 1}, score=9999)
 player_count = db.count(Player)
 active_count = db.count(Player, level__gte=30)
 pro_count = db.count(Player, "level > 40")  # 文字列形式
+db.close()
 ```
 
 ### 📊 パフォーマンス
 
-NyanSQLiteは以下の最適化を実装しています：
+同じモデルをまとめて挿入するときは、`insert_many()` が一つのトランザクションで処理します。入力のリスト自体が大きい場合はアプリで分割できます。外側に `atomic()` がなければ、後のバッチが失敗しても先にコミットしたバッチは残ります。
 
-- **WAL モード**: 読み書き同時実行性の向上
-- **トランザクション**: `insert_many()` はデフォルトでトランザクション内で実行
-- **パラメータ化クエリ**: SQL インジェクション対策も兼ねた安全性
-- **自動チャンキング**: SQLiteの32766プレースホルダ上限を超える大量データは自動分割
+一覧には `select()`、全件出力には `stream_select()` で必要な列を指定します。件数だけなら `count()`、有無だけなら `exists()` が使えます。[時間とメモリの測り方](docs/ja/guide/performance.md)
 
-```python
-# 10万件をわずか０秒台で挿入（バッチ処理）
-import time
-players = [Player(player_id=i, ...) for i in range(100000)]
-start = time.time()
-db.insert_many(players)  # 自動的に適切なサイズにチャンク分割される
-print(f"Inserted in {time.time() - start:.4f}s")  # 例: 0.3456s
-```
+### 🔒 同時実行とデータ検証
 
-### 🔒 セキュリティ機能（v1.0.0 以降）
+#### スレッドと接続
 
-#### マルチスレッド対応
-
-すべてのデータベース操作は `threading.Lock` で保護されており、複数スレッドからの安全なアクセスをサポートしています。
-
-```python
-import threading
-from nyansqlite import NyanSQLite
-
-db = NyanSQLite("thread_safe.db")
-db.register(Article)
-
-def worker():
-    # 複数スレッドから安全に実行可能
-    db.query(Article, ...)
-    db.insert(Article(...))
-
-threads = [threading.Thread(target=worker) for _ in range(10)]
-for t in threads: t.start()
-for t in threads: t.join()
-```
+同期版は接続へのアクセスを `threading.RLock` で直列化します。ストリームは開いたスレッドで読み切り、走査中の書き込みには別の接続を使ってください。複数の操作をまとめるには [`atomic()`](docs/ja/guide/transactions.md) を使います。
 
 #### 非同期サポート (`asyncio`)
 
@@ -216,14 +231,14 @@ class User(BaseModel):
 
 async def main():
     # 1. 非同期コンテキストマネージャによる接続
-    async with NyanSQLiteAIO("async.db") as db:
+    async with NyanSQLiteAIO(":memory:") as db:
         # 2. モデルの登録（初回のみテーブル作成）
         await db.register(User)
-        
+
         # 3. 非同期挿入
         # 内部でスレッドセーフに実行されます
         await db.insert(User(id=1, name="alice"))
-        
+
         # 4. 非同期クエリ
         # Django風のクエリも非同期で利用可能
         users = await db.query(User, name="alice")
@@ -233,58 +248,31 @@ async def main():
         await db.insert_many([
             User(id=i, name=f"user_{i}") for i in range(2, 5)
         ])
-        
-        # 6. その他のメソッドも await が必要です
+
+        # 6. 件数を取得
         count = await db.count(User)
         print(f"Total users: {count}")
 
 asyncio.run(main())
 ```
 
-#### 破損データの安全な処理（`strict_deserialization`）
+#### 不正な JSON・日時の扱い
 
-DB内に不正なJSONや日付フォーマットが混入した場合、2つのモードから選択できます：
-
-**寛容モード（デフォルト）:** 警告を出力して生データを返す
-
-```python
-db = NyanSQLite("app.db", strict_deserialization=False)
-
-# DBに不正なJSON { invalid } が混入していても
-articles = db.query(Article)
-# RuntimeWarning: Malformed JSON data: '{ invalid }'. Returning as raw string.
-# → 処理は継続され、その値は文字列として返される
-```
-
-**厳格モード:** デシリアライズエラーで例外を発生
-
-```python
-db = NyanSQLite("app.db", strict_deserialization=True)
-
-try:
-    articles = db.query(Article)
-except ValueError as e:
-    # ValueError: Malformed JSON data: '{ invalid }'. Cannot deserialize as dict.
-    print(f"Data corruption: {e}")
-    # アプリケーションで適切にハンドリング可能
-```
-
-**使い分け:**
-- 寛容モード：部分的な破損データでも処理を続けたい場合（ログ解析など）
-- 厳格モード：データ整合性が重要で、破損があったら即座に検出したい場合（金額管理など）
+`strict_deserialization=False`（既定）では、復号に失敗した列は警告とともに元の値が返ります。`True` では `ValueError` になります。既定でも `query()` や `stream_query()` では続くモデル検証で `ValidationError` になることがあります。[読み取り時の検証](docs/ja/guide/validation.md)
 
 #### クエリパラメータの検証
 
-不正なクエリパラメータ（型の不一致など）は `QueryValidationError` として検出されます。
+負の `limit` など、不正なページング指定は `QueryValidationError` になります。
 
 ```python
 from nyansqlite import QueryValidationError
 
-try:
-    # 型が不正な場合は例外が発生
-    db.query(Article, views__gt="not_a_number")
-except QueryValidationError as e:
-    print(f"Invalid query parameter: {e}")
+with NyanSQLite(":memory:") as db:
+    db.register(Article)
+    try:
+        db.query(Article, limit=-1)
+    except QueryValidationError as e:
+        print(f"Invalid query parameter: {e}")
 ```
 
 #### テーブル名衝突の検知
@@ -297,15 +285,16 @@ from nyansqlite import TableNameCollisionError
 class UserAuth(BaseModel):
     id: int
 
-class User_Auth(BaseModel):  # CamelCase正規化でも user_auth になる
+class User_auth(BaseModel):  # UserAuth と同じ user_auth になる
     id: int
 
-db.register(UserAuth)
-try:
-    db.register(User_Auth)  # TableNameCollisionError が発生
-except TableNameCollisionError as e:
-    print(f"Collision detected: {e}")
-    # 解決策：モデル名を変更して衝突を避ける
+with NyanSQLite(":memory:") as db:
+    db.register(UserAuth)
+    try:
+        db.register(User_auth)  # TableNameCollisionError が発生
+    except TableNameCollisionError as e:
+        print(f"Collision detected: {e}")
+        # 解決策：モデル名を変更して衝突を避ける
 ```
 
 ### 🛠️ 高度な機能
@@ -313,6 +302,7 @@ except TableNameCollisionError as e:
 #### 複合インデックス
 
 ```python
+from datetime import datetime
 from nyansqlite import CompositeIndex
 
 class Order(BaseModel):
@@ -342,9 +332,9 @@ class User(BaseModel):
 #### コンテキストマネージャー
 
 ```python
-with NyanSQLite("app.db") as db:
+with NyanSQLite(":memory:") as db:
     db.register(Article)
-    db.insert(Article(...))
+    db.insert(Article(id=1, author="neko", title="SQLite", body="Hello"))
     # 自動的にcloseされる
 ```
 
@@ -353,17 +343,30 @@ with NyanSQLite("app.db") as db:
 モデルにフィールドを足すと、`register()` は `SchemaMismatchError` で止まります。既存テーブルは自動では書き換えません。`migrate()` で明示的に合わせてください。
 
 ```python
-print(db.plan_migration(User))   # 手順の確認(DBは変更しない)
-db.migrate(User)                 # カラム追加などデータを失わない変更を実行
-db.migrate(User, allow_destructive=True)  # カラム削除・型変更も許可
-db.register(User)
+with NyanSQLite(":memory:") as db:
+    db.execute_raw("CREATE TABLE account (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+    db.execute_raw("INSERT INTO account (id, name) VALUES (?, ?)", (1, "Alice"))
+
+    class Account(BaseModel):
+        id: int
+        name: str
+        visits: int = 0
+
+    print(db.plan_migration(Account))
+    db.migrate(Account)
+    db.register(Account)
+    assert db.get(Account, id=1).visits == 0
 ```
 
-型から読み取れない部分は自分で指定します。カラム名の変更はモデルの `__nyan_renames__ = {"新": "旧"}`、新しいカラムや型を変えるカラムの値は `fill={"列": 値または関数(row)}` です。`db.register(User, on_mismatch="migrate")` なら登録時に自動で移行し、`backup=True` で変更前にDBをコピーします(既定はなし)。
+型から読み取れない部分は自分で指定します。カラム名の変更はモデルの `__nyan_renames__ = {"新": "旧"}`、新しいカラムや型を変えるカラムの値は `fill={"列": 値または関数}` です。関数は変更前の行を辞書として受け取ります。`db.register(Account, on_mismatch="migrate")` なら登録時に自動で移行します。既定ではバックアップを取りません。ファイル DB で変更前のコピーを残すには `backup=True`、メモリ DB では `backup="before.db"` のように新しい保存先を指定します。
 
-すべて1つのトランザクションで実行され、失敗すると元に戻ります。
+列の削除や型変更には、計画と復元手順を確認してから明示的に `allow_destructive=True` を指定します。各移行のスキーマ変更は一つのトランザクションで実行され、失敗すると元に戻ります。
+
+**1.3.0rc1 への移行**　別接続の列変更で参照列が消えた場合、生成 SQL が列名を文字列として読み込む誤動作を防ぎます。SQLite の二重引用符付き文字列互換機能（DQS）が有効でも、欠落した通常列はバックエンドの例外、暗黙の行 ID と同じ名前の実列が消えた場合は `SchemaMismatchError` になります。走査を終えてモデルと実テーブルを照合し、新しい接続で再登録してください。[変更時の対処](docs/ja/guide/error_handling.md)
 
 ### 🧹 メンテナンス
+
+クイックスタートの `db.close()` の直前に次の操作を試せます。
 
 ```python
 # インデックスの再構築
@@ -381,20 +384,17 @@ titles = db.select(Article, ["title", "author"], views__gte=100)
 recent_titles = db.select(Article, ["title"], "views > 10", "id > 100")
 ```
 
-### 🚨 型モデルのベストプラクティス
+### 型モデルのベストプラクティス
+
+モデル生成後の代入時にも検証が必要な場合は `validate_assignment=True` を指定します。
 
 ```python
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 
-class Article(BaseModel):
-    # Pydantic v2の設定
-    model_config = ConfigDict(
-        arbitrary_types_allowed=True,  # 複雑な型をサポート
-        validate_assignment=True,
-    )
-    
+class Visit(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
     id: int
-    # ... その他フィールド
+    count: int = Field(ge=0)
 ```
 
 ---
@@ -414,13 +414,33 @@ NyanSQLite is a type-safe, high-performance SQLite wrapper that transforms Pydan
 | **Complex Types** | Transparent handling of dict, list, and custom types |
 | **Performance Optimized** | WAL mode, batch inserts, parameterized queries |
 
+### Changes since 1.2.1 in 1.3.0rc1 (release candidate, 2026-12-13)
+
+| Task or change | API or option | What to choose or check |
+| --- | --- | --- |
+| Validate and aggregate records | [`stream_query()`](docs/en/guide/streaming.md) | Iterate over validated Pydantic models. |
+| Export selected columns | [`stream_select()`](docs/en/guide/streaming.md) | Get dictionaries containing only `fields`, skipping whole-model validation. |
+| Configure either stream | `page_size=128`, `desc=False`, `limit=None` | Fetch 1–1,024 rows per page in integer key order. Use `desc=True` to reverse and `limit` to cap the total. |
+| Avoid column mix-ups | [Generated SQL and FTS5](docs/en/guide/error_handling.md) | Missing column references now fail. Dictionary keys and same-named search columns stay distinct. |
+| Handle library errors | [`NyanSQLiteError`](docs/en/guide/exceptions.md) | Import directly from `nyansqlite`. The old import still works. |
+| Optional dependencies | `[speed]`, `[dev]`, `[all]` | Removed unused `orjson`. Declare it yourself if your application imports it. |
+
+Both streams require a single integer primary key. Use `query()` or `select()` for short lists or custom ordering. See the [changelog and upgrade notes](CHANGELOG.md).
+
 ### 📦 Installation
 
+Use Python 3.9 or later. In a fresh virtual environment, the following command installs the stable version with `apsw>=3.40.0.0` and `pydantic>2.0.0`.
+
 ```bash
-pip install nyansqlite
+python -m pip install nyansqlite
 ```
 
-Requires Python 3.9+ and Pydantic 2.0+.
+To try the [1.3.0rc1 release candidate](https://pypi.org/project/nyansqlite/1.3.0rc1/), pin its version in a separate virtual environment.
+
+```bash
+python -m pip install "nyansqlite==1.3.0rc1"
+python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc1
+```
 
 ### ⚡ Quick Start
 
@@ -449,6 +469,24 @@ results = db.search(Post, "SQLite")
 db.close()
 ```
 
+### Stream large result sets
+
+In 1.3.0rc1, insert these calls before `db.close()` in the quick start. Each stream reads one snapshot.
+
+```python
+with db.stream_query(Post, author="neko", page_size=128) as rows:
+    for post in rows:
+        print(post.title)
+
+with db.stream_select(Post, ["title"], desc=True, limit=10) as rows:
+    for row in rows:
+        print(row["title"])
+```
+
+Leave the block promptly to release the read. With `NyanSQLiteAIO`, use `async with` and `async for`.
+
+[Sync and async examples and WAL considerations](docs/en/guide/streaming.md) · [API](docs/en/api/nyansqlite.md) · [Best practices](docs/en/guide/best_practices.md)
+
 ### 📚 API Reference
 
 **Core Methods:**
@@ -456,14 +494,14 @@ db.close()
 - `register(model)` – Introspect model and create table
 - `insert(obj)` – Insert a single record
 - `insert_many(objs)` – Bulk insert with transaction
-- `query(**kwargs)` – SELECT with filters, ordering, pagination
-- `search(query, limit)` – FTS5 full-text search
-- `get(**kwargs)` – Fetch one record or None
-- `update(where, **fields)` – Partial UPDATE
-- `delete(**kwargs)` – Conditional DELETE
-- `count(**kwargs)` – COUNT rows matching condition
-- `exists(**kwargs)` – Check if any row matches
-- `select(fields, **kwargs)` – Fetch specific columns as dicts
+- `query(model, **kwargs)` – SELECT with filters, ordering, pagination
+- `search(model, query, limit=None)` – FTS5 full-text search
+- `get(model, **kwargs)` – Fetch one record or None
+- `update(model, where, **fields)` – Partial UPDATE
+- `delete(model, **kwargs)` – Conditional DELETE
+- `count(model, **kwargs)` – COUNT rows matching condition
+- `exists(model, **kwargs)` – Check if any row matches
+- `select(model, fields, **kwargs)` – Fetch specific columns as dicts
 - `vacuum()` – Optimize database file
 - `close()` – Close connection
 
@@ -473,50 +511,23 @@ db.close()
 db = NyanSQLite(
     path=":memory:",              # Database file path (default: in-memory)
     wal=True,                     # Enable WAL mode (default: True)
-    strict_deserialization=False  # Strict data validation (default: False)
+    strict_deserialization=False,  # Raise on malformed JSON or dates when True
+    statement_cache_size=None,     # Use the backend’s statement cache default
 )
+db.close()
 ```
 
 ### 📊 Performance
 
-NyanSQLite implements the following optimizations:
+Use `insert_many()` to insert a list of one model type in a single transaction. Split large input lists in your application to limit memory. Without an enclosing `atomic()`, earlier committed batches survive a later batch failure.
 
-- **WAL Mode**: Improved concurrent read/write performance
-- **Transactions**: `insert_many()` runs within a transaction by default
-- **Parameterized Queries**: SQL injection prevention
-- **Auto-Chunking**: Large datasets exceeding SQLite's 32766 parameter limit are automatically split
+Choose `select()` for a short list or `stream_select()` for a large export. Use `count()` for a count and `exists()` for a yes/no answer. See [measuring time and memory](docs/en/guide/performance.md).
 
-```python
-# Insert 100,000 records in seconds (batch processing)
-import time
-posts = [Post(id=i, title=f"Post {i}", author="neko") for i in range(100000)]
-start = time.time()
-db.insert_many(posts)  # Automatically chunks large datasets
-print(f"Inserted in {time.time() - start:.4f}s")  # Example: 0.3456s
-```
+### 🔒 Concurrency and validation
 
-### 🔒 Security Features (v1.0.0+)
+#### Threads and connections
 
-#### Multi-threaded Safety
-
-All database operations are protected by `threading.Lock`, ensuring safe concurrent access from multiple threads:
-
-```python
-import threading
-from nyansqlite import NyanSQLite
-
-db = NyanSQLite("thread_safe.db")
-db.register(Post)
-
-def worker():
-    # Safe to call from multiple threads
-    db.query(Post, ...)
-    db.insert(Post(...))
-
-threads = [threading.Thread(target=worker) for _ in range(10)]
-for t in threads: t.start()
-for t in threads: t.join()
-```
+The sync client serializes connection access with `threading.RLock`. Consume each stream on its opening thread. Use another connection for concurrent writes and [`atomic()`](docs/en/guide/transactions.md) to group operations.
 
 #### Asynchronous Support (`asyncio`)
 
@@ -533,13 +544,13 @@ class User(BaseModel):
 
 async def main():
     # 1. Connection via async context manager
-    async with NyanSQLiteAIO("async.db") as db:
+    async with NyanSQLiteAIO(":memory:") as db:
         # 2. Register models
         await db.register(User)
-        
+
         # 3. Async Insert
         await db.insert(User(id=1, name="alice"))
-        
+
         # 4. Async Query
         # Django-like queries are fully supported
         users = await db.query(User, name="alice")
@@ -549,56 +560,31 @@ async def main():
         await db.insert_many([
             User(id=i, name=f"user_{i}") for i in range(2, 5)
         ])
-        
-        # 6. All read/write operations must be awaited
+
+        # 6. Check for a match
         exists = await db.exists(User, name="user_2")
         print(f"User 2 exists: {exists}")
 
 asyncio.run(main())
 ```
 
-#### Graceful Data Corruption Handling with `strict_deserialization`
+#### Malformed JSON and dates
 
-If the database contains malformed JSON or invalid date formats, NyanSQLite can handle them in two ways:
-
-**Lenient Mode (default):** Emits a warning and returns raw data:
-
-```python
-db = NyanSQLite("app.db", strict_deserialization=False)
-
-# If DB has invalid JSON like { "invalid": ... }
-# It will print a RuntimeWarning but continue processing
-articles = db.query(Article)
-# Output: RuntimeWarning: Malformed JSON data: '{ "invalid": ... }'. Returning as raw string.
-```
-
-**Strict Mode:** Raises `ValueError` on deserialization failure:
-
-```python
-db = NyanSQLite("app.db", strict_deserialization=True)
-
-try:
-    # Will raise ValueError if any record has corrupted data
-    articles = db.query(Article)
-except ValueError as e:
-    print(f"Data corruption detected: {e}")
-    # Application can then handle the error appropriately
-```
-
-Use **strict mode** for critical applications where data integrity validation is mandatory, and **lenient mode** for scenarios where partial data recovery is acceptable.
+With `strict_deserialization=False` (default), the decoder warns and returns the raw value. With `True`, decoding failures raise `ValueError`. Even in the default mode, subsequent model validation in `query()` and `stream_query()` can raise `ValidationError`. See [validation on reads](docs/en/guide/validation.md).
 
 #### Query Parameter Validation
 
-Invalid query parameters (type mismatches) are caught and reported as `QueryValidationError`:
+Invalid pagination values such as a negative `limit` raise `QueryValidationError`.
 
 ```python
 from nyansqlite import QueryValidationError
 
-try:
-    # TypeError if parameter type is invalid
-    db.query(Post, views__gt="not_a_number")
-except QueryValidationError as e:
-    print(f"Invalid query parameter: {e}")
+with NyanSQLite(":memory:") as db:
+    db.register(Post)
+    try:
+        db.query(Post, limit=-1)
+    except QueryValidationError as e:
+        print(f"Invalid query parameter: {e}")
 ```
 
 #### Table Name Collision Detection
@@ -611,35 +597,48 @@ from nyansqlite import TableNameCollisionError
 class UserAuth(BaseModel):
     id: int
 
-class User_Auth(BaseModel):  # Both normalize to 'user_auth'
+class User_auth(BaseModel):  # Both normalize to 'user_auth'
     id: int
 
-db.register(UserAuth)
-try:
-    db.register(User_Auth)  # TableNameCollisionError
-except TableNameCollisionError as e:
-    print(f"Table name collision: {e}")
+with NyanSQLite(":memory:") as db:
+    db.register(UserAuth)
+    try:
+        db.register(User_auth)  # TableNameCollisionError
+    except TableNameCollisionError as e:
+        print(f"Table name collision: {e}")
+```
 
 ### 🔄 Schema migration
 
-Adding a field makes `register()` raise `SchemaMismatchError`; existing tables are never rewritten automatically. Use `migrate()` to bring them in line explicitly.
+By default, `register()` raises `SchemaMismatchError` when an existing table lacks a model field. Use `migrate()` to bring the table in line with the model.
 
 ```python
-print(db.plan_migration(User))   # preview the steps (no changes)
-db.migrate(User)                 # apply data-preserving changes such as adding columns
-db.migrate(User, allow_destructive=True)  # also allow dropping columns and type changes
-db.register(User)
+with NyanSQLite(":memory:") as db:
+    db.execute_raw("CREATE TABLE account (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+    db.execute_raw("INSERT INTO account (id, name) VALUES (?, ?)", (1, "Alice"))
+
+    class Account(BaseModel):
+        id: int
+        name: str
+        visits: int = 0
+
+    print(db.plan_migration(Account))
+    db.migrate(Account)
+    db.register(Account)
+    assert db.get(Account, id=1).visits == 0
 ```
 
-State what the types cannot tell yourself: `__nyan_renames__ = {"new": "old"}` on the model for renamed columns, and `fill={"column": value_or_function(row)}` for new or converted columns. `db.register(User, on_mismatch="migrate")` migrates during registration, and `backup=True` copies the database before any change (off by default).
+Set `__nyan_renames__ = {"new": "old"}` on the model for renamed columns. Use `fill={"column": value_or_function}` for new or converted columns. Each function receives the original row as a dictionary. `db.register(Account, on_mismatch="migrate")` migrates during registration. Backups are off by default. Set `backup=True` for a file database or choose a new path such as `backup="before.db"` for an in-memory database.
 
-Everything runs in one transaction and rolls back on failure.
+Review the plan and verify your backup before opting into column drops or type changes with `allow_destructive=True`. Each migration applies schema changes in a single transaction and rolls back on failure.
+
+**Upgrading to 1.3.0rc1**  If another connection drops or renames a referenced ordinary column, generated SQL now surfaces a backend error even when SQLite accepts double-quoted string literals (DQS). Missing explicit row ID aliases raise `SchemaMismatchError`. Finish active reads, check the model against the table and register on a fresh connection. See [handling schema changes](docs/en/guide/error_handling.md).
 
 ### 🔗 Resources
 
 - **Repository**: [github.com/disnana/nyansqlite](https://github.com/disnana/nyansqlite)
 - **Issues**: [Report bugs](https://github.com/disnana/nyansqlite/issues)
-- **Security**: Thread-safe, injection-resistant, with data corruption handling
+- [Validation and decoding](docs/en/guide/validation.md) · [Library errors](docs/en/guide/exceptions.md)
 
 ---
 

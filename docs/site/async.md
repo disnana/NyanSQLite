@@ -7,7 +7,7 @@ NyanSQLite v1.1.0 から、`asyncio` を使用した非同期プログラミン�
 `NyanSQLiteAIO` は、以下の特徴を持っています：
 
 1. **イベントループを塞ぎにくい設計**: 内部で `asyncio.to_thread` を使用し、SQLite 操作をイベントループ外で進めます。
-2. **スレッドセーフ**: 書き込み操作には非同期ロックを使用し、マルチスレッド/非同期環境での安全性を確保しています。
+2. **接続の共有**　同じイベントループ内で非同期ロックを使って操作を調整します。
 3. **短い読み取りクリティカルセクション**: SQLite 接続へのアクセスは保護しつつ、Pydantic モデルへの変換はできるだけロック外で行います。
 
 ## 基本的な使い方
@@ -25,7 +25,7 @@ class User(BaseModel):
 
 async def main():
     # 非同期コンテキストマネージャを使用
-    async with NyanSQLiteAIO("app.db") as db:
+    async with NyanSQLiteAIO(":memory:") as db:
         await db.register(User)
         
         # 非同期挿入
@@ -48,6 +48,18 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+## 大きな結果を読み取る
+
+1.3.0rc1（リリース候補）の `stream_query()` と `stream_select()` は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
+
+```python
+async with db.stream_query(User, page_size=128) as rows:
+    async for row in rows:
+        print(row.id)
+```
+
+反復はブロックを開いたタスクで行います。途中でやめる場合もブロックを抜けてください。`CancelledError` は呼び出し元へ伝播させ、実行中の SQLite 操作と後処理が完了してから接続を再利用します。[辞書の取得と読み取り時点](./streaming)
 
 ## メソッド一覧
 

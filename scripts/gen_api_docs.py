@@ -6,19 +6,17 @@ from pathlib import Path
 # Add src to path so we can import nyansqlite
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-import nyansqlite  # noqa: F401  # imported for side effects / inspection
+import nyansqlite
 
 METHOD_GROUPS = {
-    "Constructor": ["__init__"],
     "Core Methods": ["register", "close", "backend", "registered_models"],
     "CRUD Operations": ["insert", "insert_many", "update", "delete"],
-    "Query & Search": ["get", "query", "select", "search", "count", "exists"],
+    "Query & Search": ["get", "query", "stream_query", "stream_select", "select", "search", "count", "exists"],
     "Maintenance": ["rebuild_fts", "vacuum"],
     "Raw SQL": ["execute_raw"],
 }
 
 GROUP_HEADERS = {
-    "Constructor": {"en": "Constructor", "ja": "コンストラクタ"},
     "Core Methods": {"en": "Core Methods", "ja": "コアメソッド"},
     "CRUD Operations": {"en": "CRUD Operations", "ja": "CRUD操作"},
     "Query & Search": {"en": "Query & Search", "ja": "クエリ & 検索"},
@@ -36,9 +34,9 @@ def extract_lang(text, lang="ja"):
     result_lines = []
 
     # Simple logic: If a line has Japanese characters, it's for 'ja'.
-    # If it's pure ASCII/symbols, it could be for both, but we want to avoid 
+    # If it's pure ASCII/symbols, it could be for both, but we want to avoid
     # duplicating description text that was written twice (once in JA, once in EN).
-    
+
     # Improved logic:
     # 1. Example blocks (>>>) are for both.
     # 2. Lines with Japanese are ONLY for 'ja'.
@@ -46,7 +44,7 @@ def extract_lang(text, lang="ja"):
     #    - If 'en', keep them.
     #    - If 'ja', keep them ONLY if there are Japanese characters elsewhere in the same logical block,
     #      or if it's a technical/code line.
-    
+
     for line in lines:
         clean = line.strip()
         if not clean:
@@ -54,6 +52,10 @@ def extract_lang(text, lang="ja"):
             continue
 
         if clean.startswith(">>>") or clean.startswith("..."):
+            if lang == "en" and re.search(r"#.*[ぁ-んァ-ヶー一-龠]", line):
+                line = line.split("#", 1)[0].rstrip()
+                if line.strip() in (">>>", "..."):
+                    continue
             result_lines.append(line)
             continue
 
@@ -157,11 +159,11 @@ def format_docstring(doc, lang="ja", sig=None):
     final_md = []
 
     # Description
-    if description_lines:
+    if any(line.strip() for line in description_lines):
         final_md.append("\n".join(description_lines).strip() + "\n")
 
     # Args Table
-    if args_lines and sig:
+    if any(line.strip() for line in args_lines) and sig:
         param_dict = dict(sig.parameters)
         th_name = "引数名" if lang == "ja" else "Parameter"
         th_type = "型" if lang == "ja" else "Type"
@@ -195,7 +197,7 @@ def format_docstring(doc, lang="ja", sig=None):
                 continue
 
             p_desc = parsed_args.get(p_name, "")
-            p_type = get_type_name(p_param.annotation)
+            p_type = get_type_name(p_param.annotation).replace("|", r"\|")
             p_type_text = f"`{p_type}`" if p_type != "Any" else ""
 
             # If no description in docstring, try to find it (for ja/en mixed)
@@ -213,7 +215,7 @@ def format_docstring(doc, lang="ja", sig=None):
         final_md.append("\n")
 
     # Returns section
-    if returns_lines:
+    if any(line.strip() for line in returns_lines):
         val_name = "戻り値" if lang == "ja" else "Returns"
         final_md.append(f"#### {val_name}")
         ret_type = "Any"
@@ -227,7 +229,7 @@ def format_docstring(doc, lang="ja", sig=None):
         final_md.append("\n".join(returns_lines).strip() + "\n")
 
     # Raises container (VitePress warning)
-    if raises_lines:
+    if any(line.strip() for line in raises_lines):
         title = "例外" if lang == "ja" else "Raises"
         final_md.append(f"::: warning {title}")
         # Make bulleted
@@ -239,11 +241,11 @@ def format_docstring(doc, lang="ja", sig=None):
         final_md.append(":::\n")
 
     # Example container (VitePress tip)
-    if example_lines:
+    if any(line.strip() for line in example_lines):
         title = "使用例" if lang == "ja" else "Example"
         final_md.append(f"::: tip {title}")
 
-        example_lines = process_repl_blocks(example_lines)
+        example_lines = process_repl_blocks(inspect.cleandoc("\n" + "\n".join(example_lines)).splitlines())
         has_code_fences = any("```" in line for line in example_lines)
         if not has_code_fences:
             final_md.append("```python")
@@ -276,12 +278,24 @@ def clean_signature(sig_str):
     return s
 
 
+def manual_sections(lang: str) -> dict[str, str]:
+    """Read public call forms and localized descriptions from the GitHub reference."""
+    path = Path(__file__).resolve().parents[1] / "docs" / lang / "api" / "nyansqlite.md"
+    source = path.read_text(encoding="utf-8")
+    source = re.sub(r"\]\(\.\./guide/([\w-]+)\.md\)", r"](./\1)", source)
+    sections = re.split(r"^### (.+)$", source, flags=re.MULTILINE)
+    return {
+        title.strip("`"): body.split("\n---", 1)[0].strip()
+        for title, body in zip(sections[1::2], sections[2::2])
+    }
+
+
 def generate_class_md(cls_obj, title, description="", lang="ja"):
     # VitePress frontmatter
     md = "---\n"
     md += "outline: [2, 3]\n"
     md += "---\n\n"
-    
+
     md += f"# {title}\n\n"
     if description:
         md += f"{description}\n\n"
@@ -296,10 +310,25 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
     md += f"## {cls_obj.__name__}\n\n"
     md += f"```python\nclass {cls_obj.__name__}{clean_signature(str(sig))}\n```\n\n"
 
-    # Merge class docstring and __init__ docstring
-    full_doc = (cls_obj.__doc__ or "") + "\n\n" + (cls_obj.__init__.__doc__ or "")
-    md += format_docstring(full_doc, lang, sig) + "\n\n"
-    md += "---\n\n"
+    manual = manual_sections(lang)
+    md += manual["コンストラクタ" if lang == "ja" else "Constructor"] + "\n\n"
+    md += "## NyanSQLiteAIO\n\n"
+    aio_sig = inspect.signature(nyansqlite.NyanSQLiteAIO)
+    md += f"```python\nclass NyanSQLiteAIO{clean_signature(str(aio_sig))}\n```\n\n"
+    md += manual["NyanSQLiteAIO"] + "\n\n"
+    if lang == "ja":
+        md += (
+            "以下の署名は同期版です。非同期版では通常の読み書きと `close()` に `await` を付けます。"
+            "`stream_query()`、`stream_select()`、`atomic()` は `async with` で開きます。"
+            "`registered_models()` と `db.backend` はそのまま参照できます。\n\n"
+        )
+    else:
+        md += (
+            "The signatures below show the synchronous client. With the async client, await reads, writes and `close()`. "
+            "Use `async with` for `stream_query()`, `stream_select()` and `atomic()`. "
+            "Access `registered_models()` and `db.backend` directly.\n\n"
+        )
+    md += manual["backend"] + "\n\n---\n\n"
 
     members = inspect.getmembers(cls_obj, predicate=lambda x: inspect.isfunction(x) or inspect.ismethod(x))
 
@@ -317,7 +346,6 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
 
     for name, method in members:
         if name.startswith("_") and name not in [
-            "__init__",
             "__getitem__",
             "__setitem__",
             "__delitem__",
@@ -344,8 +372,10 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
         md += f"## {group_title}\n\n"
 
         for name, method in methods_in_group:
-            if name == "__init__":
-                continue  # Skip init as we show it at class level
+            if name in {"stream_query", "stream_select", "atomic"}:
+                # The decorated generators expose implementation return types.
+                md += f"### `{name}`\n\n{manual[name]}\n\n---\n\n"
+                continue
 
             sig = inspect.signature(method)
             # Remove self
@@ -355,12 +385,19 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
 
             md += f"### `{name}`\n\n"
             md += f"```python\ndef {name}{clean_signature(str(sig))}\n```\n\n"
-            doc = format_docstring(method.__doc__, lang, sig)
+            doc = format_docstring(method.__doc__, lang, sig).strip()
+            if name in manual:
+                # Many sync docstrings only have a Japanese description.
+                overview = manual[name].rsplit("```", 1)[-1].strip()
+                if name == "register":
+                    doc = overview
+                elif not doc or doc.startswith(("####", ":::")):
+                    doc = (overview + "\n\n" + doc).strip()
             if doc:
                 md += doc + "\n\n"
             md += "---\n\n"
 
-    return md
+    return md.rstrip() + "\n"
 
 
 def generate_changelog_md():
@@ -377,21 +414,14 @@ def generate_changelog_md():
     # VitePress frontmatter to show H3 in the right outline
     frontmatter = "---\noutline: [2, 3]\n---\n\n"
 
-    # Simple parsing logic for JA and EN sections
-    ja_match = re.search(r"## 日本語\n(.*?)(?=\n## English|$)", content, re.S)
-    en_match = re.search(r"## English\n(.*)$", content, re.S)
-
-    if ja_match:
-        ja_raw = ja_match.group(1).strip()
-        ja_content = frontmatter + "# 更新履歴\n\n" + ja_raw
-        (docs_dir / "changelog.md").write_text(ja_content, encoding="utf-8")
-        print("Japanese changelog generated.")
-
-    if en_match:
-        en_raw = en_match.group(1).strip()
-        en_content = frontmatter + "# Changelog\n\n" + en_raw
-        (docs_dir / "en" / "changelog.md").write_text(en_content, encoding="utf-8")
-        print("English changelog generated.")
+    en, ja = content.split("\n# 更新履歴\n", 1)
+    for lang, body, target in (
+        ("ja", "# 更新履歴\n" + ja, docs_dir / "changelog.md"),
+        ("en", en, docs_dir / "en" / "changelog.md"),
+    ):
+        # Keep relative links within the selected VitePress locale.
+        body = re.sub(rf"\]\(docs/{lang}/guide/([\w-]+)\.md\)", r"](./\1)", body)
+        target.write_text(frontmatter + body.strip() + "\n", encoding="utf-8")
 
 
 def main():
@@ -399,16 +429,14 @@ def main():
     ja_dir, en_dir = root_dir, root_dir / "en"
     for d in [ja_dir, en_dir]:
         d.mkdir(parents=True, exist_ok=True)
-    
-    from nyansqlite import NyanSQLite
 
     (ja_dir / "api.md").write_text(
-        generate_class_md(NyanSQLite, "NyanSQLite API リファレンス", "PydanticネイティブなSQLiteラッパー NyanSQLite クラスのドキュメントです。", "ja"),
+        generate_class_md(nyansqlite.NyanSQLite, "NyanSQLite API リファレンス", "PydanticネイティブなSQLiteラッパー NyanSQLite クラスのドキュメントです。", "ja"),
         encoding="utf-8",
     )
     (en_dir / "api.md").write_text(
         generate_class_md(
-            NyanSQLite, "NyanSQLite API Reference", "Complete documentation for the Pydantic-native NyanSQLite class.", "en"
+            nyansqlite.NyanSQLite, "NyanSQLite API Reference", "Complete documentation for the Pydantic-native NyanSQLite class.", "en"
         ),
         encoding="utf-8",
     )

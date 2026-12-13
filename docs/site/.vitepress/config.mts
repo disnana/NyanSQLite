@@ -29,6 +29,7 @@ export default defineConfig({
                     { text: 'バリデーション', link: '/validation' },
                     { text: 'トランザクション', link: '/transactions' },
                     { text: '非同期サポート', link: '/async' },
+                    { text: '大量の行の読み取り', link: '/streaming' },
                     { text: 'エラーハンドリング', link: '/error_handling' }
                 ]
             },
@@ -81,6 +82,7 @@ export default defineConfig({
                             { text: 'Validation', link: '/en/validation' },
                             { text: 'Transactions', link: '/en/transactions' },
                             { text: 'Async Support', link: '/en/async' },
+                            { text: 'Streaming Reads', link: '/en/streaming' },
                             { text: 'Error Handling', link: '/en/error_handling' }
                         ]
                     },

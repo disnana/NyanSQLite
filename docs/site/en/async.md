@@ -7,7 +7,7 @@ Starting from NyanSQLite v1.1.0, the `NyanSQLiteAIO` class has been introduced t
 `NyanSQLiteAIO` offers the following features:
 
 1. **Event-loop-friendly execution**: It uses `asyncio.to_thread` internally so SQLite work runs off the event loop.
-2. **Thread Safety**: It uses asynchronous locks for write operations, ensuring safety in multi-threaded and asynchronous environments.
+2. Async locks coordinate access within one event loop.
 3. **Short read critical sections**: SQLite connection access stays protected, while Pydantic row parsing happens outside that lock whenever possible.
 
 ## Basic Usage
@@ -25,7 +25,7 @@ class User(BaseModel):
 
 async def main():
     # Use asynchronous context manager
-    async with NyanSQLiteAIO("app.db") as db:
+    async with NyanSQLiteAIO(":memory:") as db:
         await db.register(User)
         
         # Async Insert
@@ -48,6 +48,18 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+## Reading large results
+
+In 1.3.0rc1 (release candidate), use `async with` for `stream_query()` and `stream_select()`. Existing `await db.query(...)` calls still return lists. Run this inside the `async with NyanSQLiteAIO(...) as db:` block above.
+
+```python
+async with db.stream_query(User, page_size=128) as rows:
+    async for row in rows:
+        print(row.id)
+```
+
+Consume rows in the task that opened the block. Leave the block even on early exit. Allow `CancelledError` to propagate and let in-flight SQLite work and cleanup finish before reusing the connection. See [reading dictionaries and snapshot behavior](./streaming).
 
 ## Method Overview
 

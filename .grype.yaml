@@ -5,10 +5,6 @@ ignore:
     package:
       name: cryptography
       version: 47.0.0
-  - vulnerability: GHSA-hx9q-6w63-j58v
-    package:
-      name: orjson
-      version: 3.11.5
   - vulnerability: GHSA-w853-jp5j-5j7f
     package:
       name: filelock
@@ -32,9 +28,6 @@ ignore:
   - package:
       name: filelock
       version: 4.1.0
-  - package:
-      name: orjson
-      version: 3.11.5
   - package:
       name: pytest
       version: 8.4.2

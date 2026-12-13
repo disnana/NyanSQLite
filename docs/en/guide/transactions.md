@@ -4,44 +4,100 @@ NyanSQLite provides a safe and easy-to-use API for utilizing SQLite's transactio
 
 ## Transactions in NyanSQLite
 
-The `insert_many` method in NyanSQLite automatically uses a transaction internally. This allows you to insert large amounts of data quickly and atomically (either all succeed or all fail).
+Bulk processing methods such as `insert_many` in NyanSQLite automatically use transactions internally. This allows you to process large amounts of data quickly and atomically (either all succeed or all fail).
 
 ### Internal Behavior
 
 NyanSQLite performs the following steps during bulk operations:
 
-1. Issues `BEGIN` (or `BEGIN IMMEDIATE`).
-2. Inserts data in chunks.
-3. Issues `COMMIT` if all inserts succeed.
-4. Issues `ROLLBACK` if an error occurs.
+1. Issues `BEGIN` at the outermost level or `SAVEPOINT` when nested.
+2. Processes the rows.
+3. On success, issues `COMMIT` at the outermost level or `RELEASE` when nested.
+4. On failure, issues `ROLLBACK` at the outermost level or `ROLLBACK TO` followed by `RELEASE` when nested.
 
-## Manual Transaction Management
+## Manual Transaction Management (`atomic`)
 
-In the current version of NyanSQLite, you can also directly obtain the APSW connection object to control transactions manually.
+The `atomic()` context manager allows you to explicitly group multiple operations into a single transaction.
+
+### Synchronous Version (NyanSQLite)
 
 ```python
+from pydantic import BaseModel
 from nyansqlite import NyanSQLite
 
-db = NyanSQLite("app.db")
 
-# Transaction via APSW connection object
-with db.backend().transaction():
-    db.insert(item1)
-    db.insert(item2)
-    # Automatically rolled back if an exception occurs
+class Item(BaseModel):
+    id: int
+
+
+with NyanSQLite(":memory:") as db:
+    db.register(Item)
+    with db.atomic():
+        db.insert(Item(id=1))
+        db.insert(Item(id=2))
+    assert db.count(Item) == 2
 ```
 
-## Performance Optimization
+### Asynchronous Version (NyanSQLiteAIO)
 
-Using transactions drastically improves SQLite's write performance by reducing the number of disk synchronizations (fsync).
+```python
+import asyncio
+from pydantic import BaseModel
+from nyansqlite import NyanSQLiteAIO
 
-### Best Practices
 
-1. **Use `insert_many` for Bulk Inserts**: It is much faster than calling `insert` in a loop manually.
-2. **Appropriate Chunk Size**: NyanSQLite automatically splits data into chunks to stay within SQLite's placeholder limit (32,766).
-3. **Leverage WAL Mode**: NyanSQLite enables WAL (Write-Ahead Logging) mode by default, which allows high concurrency by not blocking reads during writes.
+class Item(BaseModel):
+    id: int
+
+
+async def main():
+    async with NyanSQLiteAIO(":memory:") as db:
+        await db.register(Item)
+        async with db.atomic():
+            await db.insert(Item(id=1))
+            await db.insert(Item(id=2))
+        assert await db.count(Item) == 2
+
+
+asyncio.run(main())
+```
+
+### Nested Transactions
+
+Nested `atomic()` blocks and `insert_many()` calls use savepoints. A failure rolls back that operation, and the outer block can continue if it catches the exception. An exception that escapes the outermost block rolls back the entire transaction. The transaction commits when the outermost block completes successfully.
+
+```python
+from pydantic import BaseModel
+from nyansqlite import NyanSQLite
+
+
+class Item(BaseModel):
+    id: int
+
+
+with NyanSQLite(":memory:") as db:
+    db.register(Item)
+    with db.atomic():
+        db.insert(Item(id=1))
+        try:
+            with db.atomic():
+                db.insert(Item(id=2))
+                raise ValueError("cancel this item")
+        except ValueError:
+            pass
+        db.insert(Item(id=3))
+    assert db.select(Item, ["id"], order_by="id") == [{"id": 1}, {"id": 3}]
+```
+
+## Transactions during a scan
+
+In 1.3.0rc1 (release candidate), [`stream_query()` and `stream_select()`](streaming.md) hold an `atomic()` block across pages. Pages share a transaction. After `break`, leave the streaming block promptly before reusing the connection. If there is an enclosing `atomic()` block, its snapshot stays open until that transaction ends. Watch WAL growth during long reads.
+
+## Choose a transaction size
+
+Group changes that must commit together in `atomic()` to avoid per-row commits. A larger transaction can make other writers wait. WAL still allows only one writer at a time. Before splitting a transaction, decide whether earlier batches can remain committed and how retries will avoid duplicate changes.
 
 ## Related References
 
-- [NyanSQLite API Reference](../api/NyanSQLite.md)
-- [APSW Transaction Documentation](https://rogerbinns.github.io/apsw/connection.html#apsw.Connection.transaction)
+- [NyanSQLite API Reference](../api/nyansqlite.md)
+- [SQLite savepoints](https://www.sqlite.org/lang_savepoint.html)

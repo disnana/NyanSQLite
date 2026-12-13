@@ -4,7 +4,7 @@ import asyncio
 import contextvars
 import os
 import re
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from numbers import Integral
 from typing import Any, Optional, TypeVar
@@ -14,7 +14,8 @@ from pydantic import BaseModel
 from ._connection import NyanConnection
 from ._insert import can_bind_fields_directly, insert_dumped_rows, insert_statement, model_insert_row
 from ._migrate import MigrationPlan, run_migration
-from ._projection import decode_projection, decode_small_row, is_identity_projection
+from ._model_sql import model_sql
+from ._projection import decode_projection, decode_small_row, is_identity_projection, projection_sql
 from ._row_validation import direct_row_validator
 from ._schema import (
     check_fts_schema,
@@ -26,6 +27,7 @@ from ._schema import (
     model_to_indexes,
     model_to_table_name,
 )
+from ._stream import page_reader, projected_reader, stream_rows_aio
 from ._types import compile_deserializer, compile_serializer, serialize_value, small_projection_decoder
 from ._update_validation import needs_row_validation, prepare_update
 from ._where_order import keyword_order
@@ -81,7 +83,8 @@ def _build_where(args: tuple[str, ...], kwargs: dict[str, Any], model_meta: Opti
                     f"Fields not found on model: ['{field}']. "
                     f"Available: {list(model_meta.hints)}"
                 )
-            clauses.append(f'"{field}" {op} ?')
+            q = f'"{model_meta.table}"."{field}"' if model_meta else f'"{field}"'
+            clauses.append(f"{q} {op} ?")
             # Try to convert val_str to a Python literal (int, float, etc.)
             # If it's a quoted string, strip quotes.
             val_str = val_str.strip()
@@ -118,7 +121,9 @@ def _build_where(args: tuple[str, ...], kwargs: dict[str, Any], model_meta: Opti
     # Process keyword filters: age__gt=10
     for key, value in kwargs.items():
         value_start = len(values)
-        field_name = key.split("__")[0]
+        field_name, separator, op = key.rpartition("__")
+        if not separator:
+            field_name = key
         if model_meta and field_name not in model_meta.hints:
             raise FieldNotFoundError(
                 f"Fields not found on model: ['{field_name}']. "
@@ -131,9 +136,8 @@ def _build_where(args: tuple[str, ...], kwargs: dict[str, Any], model_meta: Opti
         if model_meta and field_name in model_meta.hints and not key.endswith(("__in", "__is_null")):
             serialized_value = serialize_value(value, model_meta.hints[field_name])
 
-        if "__" in key:
-            field, op = key.rsplit("__", 1)
-            q = f'"{field}"'
+        q = f'"{model_meta.table}"."{field_name}"' if model_meta else f'"{field_name}"'
+        if separator:
             if op == "ne":
                 clauses.append(f"{q} != ?")
                 values.append(serialized_value)
@@ -214,9 +218,9 @@ def _build_where(args: tuple[str, ...], kwargs: dict[str, Any], model_meta: Opti
             else:
                 raise ValueError(f"Unknown filter operator: __{op}")
         elif value is None:
-            clauses.append(f'"{key}" IS NULL')
+            clauses.append(f"{q} IS NULL")
         else:
-            clauses.append(f'"{key}" = ?')
+            clauses.append(f"{q} = ?")
             values.append(serialized_value)
 
         if normalize_keywords:
@@ -232,10 +236,10 @@ def _build_where(args: tuple[str, ...], kwargs: dict[str, Any], model_meta: Opti
     return "WHERE " + " AND ".join(clauses), values
 
 
-def _order_sql(order_by: Optional[str], desc: bool) -> str:
+def _order_sql(table: str, order_by: Optional[str], desc: bool) -> str:
     if not order_by:
         return ""
-    return f' ORDER BY "{order_by}" {"DESC" if desc else "ASC"}'
+    return f' ORDER BY "{table}"."{order_by}" {"DESC" if desc else "ASC"}'
 
 
 def _limit_sql(limit: Optional[int], offset: Optional[int]) -> tuple[str, list[int]]:
@@ -265,10 +269,11 @@ def _limit_sql(limit: Optional[int], offset: Optional[int]) -> tuple[str, list[i
 # ── internal model metadata ───────────────────────────────────────────── #
 
 class _Meta:
-    __slots__ = ("table", "pk", "hints", "decoders", "small_decoders", "encoders", "insert_fields", "insert_sql", "needs_row_validation", "row_validator", "fts_table", "fts_fields")
+    __slots__ = ("sql", "table", "pk", "hints", "decoders", "small_decoders", "encoders", "insert_fields", "insert_sql", "select_columns", "needs_row_validation", "row_validator", "fts_table", "fts_fields")
 
     def __init__(
         self,
+        connection: NyanConnection,
         table:      str,
         pk:         Optional[str],
         hints:      dict[str, Any],
@@ -277,6 +282,7 @@ class _Meta:
         fts_table:  Optional[str],
         fts_fields: list[str],
     ):
+        self.sql = model_sql(connection, table, hints)
         self.table      = table
         self.pk         = pk
         self.hints      = hints
@@ -286,6 +292,7 @@ class _Meta:
         self.encoders = {name: compile_serializer(annotation) for name, annotation in hints.items()}
         self.insert_fields = tuple(hints)
         self.insert_sql = insert_statement(table, self.insert_fields)
+        self.select_columns = projection_sql(table, hints)
         self.needs_row_validation = needs_row_validation(model)
         self.row_validator = direct_row_validator(model)
         self.fts_table  = fts_table
@@ -480,7 +487,7 @@ class NyanSQLiteAIO:
             await self._run_db_call(_register_all)
 
             registry[model] = _Meta(
-                table=table, pk=pk, hints=hints, model=model,
+                connection=self._conn, table=table, pk=pk, hints=hints, model=model,
                 strict_deserialization=self._strict_deserialization,
                 fts_table=fts_table, fts_fields=fts_fields,
             )
@@ -588,7 +595,7 @@ class NyanSQLiteAIO:
         fields = tuple(row)
         sql = meta.insert_sql if fields == meta.insert_fields else insert_statement(meta.table, fields)
         async with self._write_context():
-            await self._run_db_call(lambda: self._conn.execute_write(sql, tuple(row.values())))
+            await self._run_db_call(lambda: meta.sql.execute_write(sql, tuple(row.values())))
         return obj
 
     async def insert_many(self, objs: list[M]) -> int:
@@ -621,7 +628,7 @@ class NyanSQLiteAIO:
                 yield tuple(encode(getattr(obj, field)) for field, encode in zip(fields, encoders))
 
         def bulk_insert():
-            with self._conn.transaction():
+            with meta.sql.transaction():
                 if can_bind_fields_directly(model_type, meta.hints):
                     self._conn.executemany(meta.insert_sql, rows())
                 else:
@@ -672,9 +679,9 @@ class NyanSQLiteAIO:
 
         async with self._write_context():
             def _update_validated() -> int:
-                with self._conn.transaction():
+                with meta.sql.transaction():
                     if needs_rows:
-                        rows = self._conn.execute(f'SELECT * FROM "{meta.table}" {where_clause}', tuple(where_vals))
+                        rows = self._conn.execute(f'SELECT {meta.select_columns} FROM "{meta.table}" {where_clause}', tuple(where_vals))
                         for row in rows:
                             candidate = {
                                 name: meta.decoders[name](value)
@@ -708,10 +715,12 @@ class NyanSQLiteAIO:
         where_clause, values = _build_where(filters, kwargs, model_meta=meta)
         sql = f'DELETE FROM "{meta.table}" {where_clause}'  # nosec B608
 
+        def delete_rows() -> int:
+            meta.sql.execute(sql, tuple(values))
+            return self._conn.changes()
+
         async with self._write_context():
-            return await self._run_db_call(
-                lambda: self._execute_and_return_changes(sql, tuple(values))
-            )
+            return await self._run_db_call(delete_rows)
 
     # ── GET / QUERY ───────────────────────────────────────────────────── #
 
@@ -733,6 +742,61 @@ class NyanSQLiteAIO:
         """
         results = await self.query(model, *filters, limit=1, **kwargs)
         return results[0] if results else None
+
+    @asynccontextmanager
+    async def stream_query(
+        self,
+        model: type[M],
+        *filters: str,
+        page_size: int = 128,
+        desc: bool = False,
+        limit: Optional[int] = None,
+        **kwargs: Any,
+    ) -> AsyncGenerator[AsyncIterator[M], None]:
+        """整数主キー順で、検証済みモデルをページ単位で読み取ります。
+
+        ``async with db.stream_query(User, active=True) as rows:`` 内の同一タスクで
+        ``async for`` を使ってください。``query`` と同じフィルタを使えます。page_size は 1〜1024 です。
+        ``desc=True`` なら降順です。``limit`` は全ページを通じた最大件数です。
+        反復開始からブロック終了まで読み取りトランザクションを維持します。
+        その間は同じ接続から書き込まないでください。
+        """
+        async with self.atomic():
+            meta = self._meta(model)
+            read = page_reader(
+                self._conn, meta, _build_where(filters, kwargs, model_meta=meta), page_size,
+                lambda cols, rows: self._from_rows(model, meta, cols, rows),
+                desc=desc, limit=limit,
+            )
+            async with stream_rows_aio(read, self._run_db_call) as rows:
+                yield rows
+
+    @asynccontextmanager
+    async def stream_select(
+        self,
+        model: type[BaseModel],
+        fields: list[str],
+        *filters: str,
+        page_size: int = 128,
+        desc: bool = False,
+        limit: Optional[int] = None,
+        **kwargs: Any,
+    ) -> AsyncGenerator[AsyncIterator[dict[str, Any]], None]:
+        """必要な列だけを整数主キー順に取得し、辞書を順に返します。
+
+        ``async with db.stream_select(User, ["name"], active=True) as rows:`` の内側で
+        ``async for`` を使ってください。列は select と同じ規則で変換し、モデル全体の検証は行いません。
+        fields には重複のない 1 列以上を指定します。主キーは指定した場合だけ辞書に含めます。
+        ページ幅、降順、総件数の上限、読み取り時点は stream_query と同じです。
+        """
+        async with self.atomic():
+            meta = self._meta(model)
+            read = projected_reader(
+                self._conn, meta, model.__name__, fields, _build_where(filters, kwargs, model_meta=meta),
+                page_size=page_size, desc=desc, limit=limit,
+            )
+            async with stream_rows_aio(read, self._run_db_call) as rows:
+                yield rows
 
     async def query(
         self,
@@ -775,12 +839,12 @@ class NyanSQLiteAIO:
 
         page_sql, page_values = _limit_sql(limit, offset)
         sql = (
-            f'SELECT * FROM "{meta.table}" {where_clause}'  # nosec B608
-            + _order_sql(order_by, desc)
+            f'SELECT {meta.select_columns} FROM "{meta.table}" {where_clause}'  # nosec B608
+            + _order_sql(meta.table, order_by, desc)
             + page_sql
         )
 
-        cols, rows = await self._run_db_call(lambda: self._conn.execute_rows(sql, tuple(values + page_values)))
+        cols, rows = await self._run_db_call(lambda: meta.sql.execute_rows(sql, tuple(values + page_values)))
         if not rows:
             return []
         return await asyncio.to_thread(self._from_rows, model, meta, cols, rows)
@@ -828,16 +892,16 @@ class NyanSQLiteAIO:
         if order_by:
             meta.check_fields([order_by], model.__name__)
 
-        col_sql      = ", ".join(f'"{f}"' for f in fields)
+        col_sql = projection_sql(meta.table, fields)
         where_clause, values = _build_where(filters, kwargs, model_meta=meta)
         page_sql, page_values = _limit_sql(limit, offset)
         sql = (
             f'SELECT {col_sql} FROM "{meta.table}" {where_clause}'  # nosec B608
-            + _order_sql(order_by, desc)
+            + _order_sql(meta.table, order_by, desc)
             + page_sql
         )
 
-        columns, rows = await self._run_db_call(lambda: self._conn.execute_rows(sql, tuple(values + page_values)))
+        columns, rows = await self._run_db_call(lambda: meta.sql.execute_rows(sql, tuple(values + page_values)))
         if not rows:
             return []
         # A bounded number of plain scalar assignments costs less than a second worker hop.
@@ -888,14 +952,14 @@ class NyanSQLiteAIO:
         fts   = meta.fts_table
         page_sql, page_values = _limit_sql(limit, None)
         sql = (
-            f'SELECT t.* FROM "{table}" t '  # nosec B608
-            f'JOIN "{fts}" f ON t.rowid = f.rowid '
-            f'WHERE "{fts}" MATCH ? '
-            f'ORDER BY rank'
+            f'SELECT {meta.select_columns} FROM "{table}" '  # nosec B608
+            f'JOIN "{fts}" ON "{table}".rowid = "{fts}".rowid '
+            f'WHERE "{fts}"."{fts}" MATCH ? '
+            f'ORDER BY "{fts}".rank'
             + page_sql
         )
 
-        cols, rows = await self._run_db_call(lambda: self._conn.execute_rows(sql, (query, *page_values)))
+        cols, rows = await self._run_db_call(lambda: meta.sql.execute_rows(sql, (query, *page_values)))
         if not rows:
             return []
         return await asyncio.to_thread(self._from_rows, model, meta, cols, rows)
@@ -922,7 +986,7 @@ class NyanSQLiteAIO:
         where_clause, values = _build_where(filters, kwargs, model_meta=meta)
         sql  = f'SELECT COUNT(*) AS n FROM "{meta.table}" {where_clause}'  # nosec B608
 
-        rows = await self._run_db_call(lambda: self._conn.execute(sql, tuple(values)))
+        rows = await self._run_db_call(lambda: meta.sql.execute(sql, tuple(values)))
         return rows[0]["n"] if rows else 0
 
     async def exists(self, model: type[BaseModel], *filters: str, **kwargs: Any) -> bool:
@@ -945,7 +1009,7 @@ class NyanSQLiteAIO:
         where_clause, values = _build_where(filters, kwargs, model_meta=meta)
         sql  = f'SELECT 1 FROM "{meta.table}" {where_clause} LIMIT 1'  # nosec B608
 
-        result = await self._run_db_call(lambda: self._conn.execute(sql, tuple(values)))
+        result = await self._run_db_call(lambda: meta.sql.execute(sql, tuple(values)))
         return bool(result)
 
     # ── MAINTENANCE ───────────────────────────────────────────────────── #
@@ -964,7 +1028,7 @@ class NyanSQLiteAIO:
 
         async with self._write_context():
             await self._run_db_call(
-                lambda: self._conn.execute(
+                lambda: meta.sql.execute(
                     f'INSERT INTO "{meta.fts_table}"("{meta.fts_table}") VALUES(\'rebuild\')'  # nosec B608
                 )
             )

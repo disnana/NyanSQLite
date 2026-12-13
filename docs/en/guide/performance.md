@@ -1,120 +1,30 @@
-# Performance Tuning Guide
+# Measuring NyanSQLite reads and writes
 
-NanaSQLite is designed to be fast out of the box, but you can significantly boost its performance by choosing the right development patterns and configurations.
+## Fetch only what you need
 
----
+- Use `db.exists(Article, author="neko")` for a yes/no check or `db.count(Article, author="neko")` for the number of matches.
+- For a title list, `db.select(Article, ["title"], order_by="id", limit=20)` skips large fields such as the article body. Use `query()` when the application needs full Pydantic model validation.
+- Consider `Indexed[T]` for columns used in frequent filters. Measure the effect on reads alongside the cost of maintaining the index during writes and the extra storage it requires.
 
-## 🚀 The Core Optimization: Batch Operations
+## Choose a page size and snapshot lifetime
 
-The most expensive operation in SQLite is beginning and committing a transaction.
+In 1.3.0rc1 (release candidate), [`stream_query()` and `stream_select()`](streaming.md) read a table with a single integer primary key from one snapshot. They suit exports and aggregations where the consumer releases processed rows. For an interactive list, independent page requests free the connection while the user decides what to view next.
 
-### ❌ Anti-Pattern: Individual Writes in a Loop
-The following code is very slow because every iteration triggers a disk I/O operation.
-```python
-# Triggers 1000 disk commits (can take seconds or even tens of seconds)
-for i in range(1000):
-    db[f"key_{i}"] = i
-```
-
-### ✅ Recommended Pattern: `batch_update` / `batch_get`
-Using NanaSQLite's batch methods allows many operations to be processed in a single transaction, making it dramatically faster.
-```python
-# Completes in a single disk commit (finished in milliseconds)
-data = {f"key_{i}": i for i in range(1000)}
-db.batch_update(data)
-```
-
-**Benchmark Indicator**: You can expect speedups of **10x to 100x or more** compared to individual updates for bulk operations.
-
----
-
-## ⚡ Database Configuration Optimizations
-
-### WAL (Write-Ahead Logging) Mode
-By default, NanaSQLite enables **WAL mode** when `optimize=True`.
-- **Pros**: Readers do not block writers, and writers do not block readers, greatly improving concurrency.
-- **Caveat**: WAL mode may be unstable on network drives (NFS/SMB).
-
-### Memory-Mapped I/O (mmap)
-NanaSQLite utilizes SQLite's `mmap_size` to improve read performance. It is set to 256MB by default.
-
----
- 
-## 🧠 Caching Strategy (v1.3.0+)
- 
-NanaSQLite provides several caching strategies to balance memory usage and speed.
-
-### 1. Unbounded Cache (`CacheType.UNBOUNDED`)
-The **default behavior**. Data is cached in memory indefinitely once accessed.
-
-### 2. LRU Cache (`CacheType.LRU`)
-**Introduced in v1.3.0**. Set a limit on the number of cached items; oldest are automatically evicted.
-
-### 3. TTL Cache (`CacheType.TTL`)
-**Introduced in v1.3.1**. Set an expiration time for data. `cache_persistence_ttl=True` enables automatic deletion from the DB.
-
-### ⚡ Speedup Options: `orjson` + `lru-dict`
-Accelerate JSON serialization (orjson) and cache operations (lru-dict).
-```bash
-pip install "nanasqlite[speed]"
-```
-
-### ⚡ Loading Methods
-1.  **bulk_load=True (at initialization)**: Loads all data into memory at startup.
-2.  **Default (Lazy Loading)**: Only stores accessed data in memory.
-
-> [!TIP]
-> If you need to refresh the cache, use `db.refresh(key)` or `db.get_fresh(key)`.
-> To clear all in-memory cache, call `db.clear_cache()`.
-
----
-
-## 🔍 Fast Search via Indexing
-
-When using `query()` or `query_with_pagination()` to search for data other than the primary key (e.g., searching within JSON fields), indexing is essential.
+The following example assumes a registered `Article` model with `id: int` as its primary key. Request the next page after processing the first.
 
 ```python
-# Create an index on a JSON field being searched
-db.create_index("idx_user_age", "data", ["age"])
+page = db.query(Article, order_by="id", limit=20)
+if page:
+    next_page = db.query(Article, id__gt=page[-1].id, order_by="id", limit=20)
 ```
 
-**Indexing Guidelines**:
-- When frequently performing `WHERE` clause searches on datasets larger than a few thousand items.
-- When search speed is prioritized over insertion speed.
+Outside a shared transaction, changes from other connections can appear on the next page. For descending order, combine `desc=True` with `id__lt`.
 
----
+## Keep comparisons meaningful
 
-## 💻 OS and Environment Notes
+- Consider `insert_many()` for multiple inserts. Use [`atomic()`](transactions.md) for operations that need to commit together. Committing every row individually changes how much work a failure can undo.
+- Record `db.backend`, Python and SQLite versions, row count and width, hit rate, indexes, WAL settings and concurrent writers. Keep in-memory trials separate from file-backed writes.
+- Check that row counts and aggregates agree. Compare time to first row, total processing time, peak memory and WAL size. For a stream, time the consumer through the end of the context block. Timing only the entry into the block misses the row reads.
+- Vary `page_size` to measure the balance between SQL calls and rows in memory. List reads can use less memory for small results or wide rows. Measure Python allocations reported by `tracemalloc` separately from process memory, which also includes SQLite.
 
-### Windows
-- **Antivirus Software**: Real-time virus scanning during SQLite writes can lead to `database is locked` errors. We recommend excluding the database files (.db, .db-wal, .db-shm) from active scans.
-
-### SSD vs HDD
-- SQLite relies heavily on fsync for every transaction, making it highly dependent on disk persistence latency. In HDD environments, this synchronization cost dominates performance, sometimes requiring settings that sacrifice fault tolerance, such as `synchronous=OFF`. We strongly recommend operating on SSDs with high fsync performance.
-
----
-
-## Checklist
-- [ ] Are you using `batch_update` for bulk processing?
-- [ ] Have you applied `create_index` for frequent searches?
-- [ ] Are you using the default `optimize=True`?
-- [ ] Is the database running on an SSD?
-
----
-
-## v1.5.2 Regression Tracking Notes (since v1.5.0dev1)
-
-We analyzed `etc/bench-data-split1.json` and `etc/bench-data-split2.json` (combined dataset) and confirmed that additional branching in read hot paths was a meaningful contributor to the observed slowdown.
-
-In v1.5.2, we applied a read-path optimization for Unbounded cache (`__getitem__`, `get`, `__contains__`, `_ensure_cached`) by prioritizing `_data` lookup first.
-
-### Changes implemented
-- Prioritized `_data` on positive cache-hit paths
-- Switched known-absent tracking to dedicated `_absent_keys` in Unbounded mode
-- Preserved public API behavior and negative-cache semantics
-
-### Breaking change implemented in v1.5.2
-- In Unbounded mode, mixed-state `_cached_keys` metadata was replaced with dedicated known-absent metadata (`_absent_keys`).
-- Why: Simplifies hot-path branching and avoids mixed present/absent semantics in one structure.
-- Impact: Internal integrations relying on `_cached_keys` in Unbounded mode are no longer compatible.
-- Migration: stop depending on internal metadata fields; use public APIs (`in`, `get`, `is_cached`, etc.).
+[API reference](../api/nyansqlite.md) · [Best practices](best_practices.md)

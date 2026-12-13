@@ -12,10 +12,10 @@ Validation is useful when you want to:
 
 ## Automatic Validation via Pydantic
 
-NyanSQLite automatically performs Pydantic validation during insertion and updates when you `register()` a class that inherits from `BaseModel`.
+Pydantic validates inputs when you construct a model with `User(...)`. Pass validated models to `insert()` and `insert_many()`. Enable `ConfigDict(validate_assignment=True)` if you also need to validate later assignments.
 
 ```python
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, ValidationError
 from nyansqlite import NyanSQLite
 
 class User(BaseModel):
@@ -24,7 +24,7 @@ class User(BaseModel):
     email: str # Requires pydantic[email] to use EmailStr
     age: int = Field(ge=0, le=150)
 
-db = NyanSQLite("users.db")
+db = NyanSQLite(":memory:")
 db.register(User)
 
 # OK
@@ -33,7 +33,7 @@ db.insert(User(id=1, name="Alice", email="alice@example.com", age=30))
 # Validation fails (raises Pydantic's ValidationError)
 try:
     db.insert(User(id=2, name="A", email="invalid", age=-1))
-except Exception as e:
+except ValidationError as e:
     print(f"Validation failed: {e}")
 ```
 
@@ -45,19 +45,19 @@ When using the `update()` method, the field values are also checked against the 
 # Attempt to update age to an invalid value
 try:
     db.update(User, where={"id": 1}, age=200) # Violates Field(le=150)
-except Exception as e:
+except ValidationError as e:
     print(f"Update failed: {e}")
 ```
 
 ## Validating Complex Types
 
-You can use the full power of Pydantic to safely store lists, dictionaries, enums, and more.
+Lists and dictionaries use JSON storage. For a list of string enum values, inherit from `str` as shown below so the JSON array contains strings.
 
 ```python
 from typing import List, Dict
 from enum import Enum
 
-class Role(Enum):
+class Role(str, Enum):
     ADMIN = "admin"
     USER = "user"
 
@@ -70,10 +70,13 @@ db.register(Profile)
 
 # Automatically JSON serialized and deserialized back to original types
 db.insert(Profile(
-    id=1, 
-    roles=[Role.ADMIN], 
+    id=1,
+    roles=[Role.ADMIN],
     metadata={"login": "2024-01-01"}
 ))
+assert db.get(Profile, id=1).roles[0] is Role.ADMIN
+assert db.select(Profile, ["roles"]) == [{"roles": ["admin"]}]
+db.close()
 ```
 
 ## Strict Deserialization (`strict_deserialization`)
@@ -84,10 +87,15 @@ When loading data from the database, you can control the behavior for corrupted 
 - `strict_deserialization=True`: Raises a `ValueError`.
 
 ```python
-db = NyanSQLite("app.db", strict_deserialization=True)
+with NyanSQLite(":memory:", strict_deserialization=True) as db:
+    db.register(Profile)
 ```
+
+## Validation on reads
+
+When [streaming](./streaming), `stream_query()` applies the same model validation as `query()` to each page. `stream_select()` and `select()` return dictionaries of decoded fields without full model validation. Choose models when you rely on cross-field constraints or custom validators. Even with `strict_deserialization=False`, subsequent model validation may raise `ValidationError` for a raw value.
 
 ## Related References
 
-- [NyanSQLite API Reference](../api)
+- [NyanSQLite API Reference](./api)
 - [Pydantic Documentation](https://docs.pydantic.dev/)

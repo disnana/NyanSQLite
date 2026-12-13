@@ -2,6 +2,7 @@
 
 from itertools import islice, permutations
 
+import pytest
 from pydantic import BaseModel
 
 from nyansqlite import NyanSQLite
@@ -39,6 +40,29 @@ def test_query_models(benchmark):
         db.register(BenchRecord)
         db.insert_many([BenchRecord(id=i, name=f"name-{i}", payload={"value": i}) for i in range(1000)])
         benchmark(lambda: db.query(BenchRecord))
+
+
+@pytest.mark.parametrize("method", ["query", "select", "stream_query", "stream_select"])
+def test_read_ids(benchmark, method):
+    """Consume the same ordered IDs. Full-model reads also validate the payload."""
+    with NyanSQLite() as db:
+        db.register(BenchRecord)
+        db.insert_many([BenchRecord(id=i, name="x" * 1024, payload={"k": i}) for i in range(1024)])
+
+        def run():
+            if method == "query":
+                return sum(r.id for r in db.query(BenchRecord, order_by="id"))
+            if method == "select":
+                return sum(r["id"] for r in db.select(BenchRecord, ["id"], order_by="id"))
+            if method == "stream_query":
+                with db.stream_query(BenchRecord, page_size=128) as models:
+                    return sum(r.id for r in models)
+            with db.stream_select(BenchRecord, ["id"], page_size=128) as rows:
+                return sum(r["id"] for r in rows)
+
+        expected = sum(range(1024))
+        assert run() == expected
+        assert benchmark.pedantic(run, rounds=20, iterations=1) == expected
 
 
 def test_query_permuted_filters(benchmark):

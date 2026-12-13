@@ -9,59 +9,39 @@ Complete documentation for the Pydantic-native NyanSQLite class.
 ## NyanSQLite
 
 ```python
-class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False)
+class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None)
 ```
 
-Pydantic-native SQLite wrapper.
+- `path` (str): Path to the database file. Defaults to an in-memory database (`:memory:`).
+- `wal` (bool): Whether to enable WAL (Write-Ahead Logging) mode. Defaults to `True`.
+- `strict_deserialization` controls malformed JSON and date handling. Set `True` to raise `ValueError`. The default `False` warns and returns the raw value. Subsequent [model validation](./validation) can still fail.
+- Set `statement_cache_size` to a nonnegative integer to choose the number of SQL statements to cache. Zero disables caching. `None` uses the backend default.
 
 ## NyanSQLiteAIO
 
 ```python
-class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False)
+class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None)
 ```
 
-Asynchronous version of `NyanSQLite`.
+`NyanSQLiteAIO` accepts the same options. See [async operations](./async) and [streaming reads](./streaming).
 
-It uses `asyncio.to_thread` to run SQLite work off the event loop while protecting access to the shared connection.
-Write operations are handled exclusively, and read operations are implemented to keep connection-lock hold times short.
-Most methods are `async` and require `await` when called.
+The signatures below show the synchronous client. With the async client, await reads, writes and `close()`. Use `async with` for `stream_query()`, `stream_select()` and `atomic()`. Access `registered_models()` and `db.backend` directly.
 
-See [Async Support](./async) for usage details.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `path` | `str` | Database file path. Defaults to `":memory:"`. |
-| `wal` | `bool` | Whether to enable WAL (Write-Ahead Logging) mode. Defaults to `True`. |
-| `strict_deserialization` | `bool` | If `True`, raise on malformed stored data during deserialization. If `False`, emit a warning and return the raw value. |
-
-
+The `db.backend` property returns the backend name (`"apsw"` or `"sqlite3"`). Manage transactions with [`atomic()`](./transactions).
 
 ---
-
-## Constructor
 
 ## Core Methods
 
 ### `register`
 
 ```python
-def register(model: type[BaseModel]) -> None
+def register(model: type[BaseModel], *, on_mismatch: str = 'error', allow_destructive: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> None
 ```
 
-Register a Pydantic model and create the corresponding table, indexes, and FTS5 virtual table.
+Registers a Pydantic model and automatically creates the corresponding table, indexes, and FTS5 virtual table.
 
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[BaseModel]` |  |
-
-::: warning Raises
-- Raised if another model with the same table name is already registered.
-:::
-
+By default, schema mismatches raise `SchemaMismatchError`. In 1.3.0rc1, if another connection changes columns after registration, generated SQL raises a backend error when referencing a missing ordinary column. See [registration and migration](./error_handling).
 
 ---
 
@@ -71,8 +51,7 @@ Register a Pydantic model and create the corresponding table, indexes, and FTS5 
 def close() -> None
 ```
 
-Close the underlying database connection.
-
+Closes the database connection.
 
 ---
 
@@ -82,14 +61,7 @@ Close the underlying database connection.
 def registered_models() -> list[str]
 ```
 
-Names of all registered models.
-
-#### Returns
-
-**Type:** `list[str]`
-
-List of model names.
-
+`db.registered_models()` returns a `list[str]` of registered model names.
 
 ---
 
@@ -101,24 +73,7 @@ List of model names.
 def insert(obj: M) -> M
 ```
 
-Validate via Pydantic then INSERT. Returns the object unchanged.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `obj` | `M` |  |
-
-#### Returns
-
-**Type:** `M`
-
-The inserted object (unchanged).
-
-::: warning Raises
-- Raised if the model is not registered.
-:::
-
+Inserts a model instance into the database.
 
 ---
 
@@ -128,27 +83,7 @@ The inserted object (unchanged).
 def insert_many(objs: list[M]) -> int
 ```
 
-Bulk-insert multiple model instances in a single transaction.
-
-Automatically chunks large inserts to respect SQLite's variable binding limit
-(default 32766). This prevents SQLITE_TOOBIG errors on very large datasets.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `objs` | `list[M]` |  |
-
-#### Returns
-
-**Type:** `int`
-
-Total number of rows inserted.
-
-::: warning Raises
-- Raised if the model is not registered.
-:::
-
+Inserts a list of one model type in a single transaction and returns the count. An empty list returns zero. Mixing model types raises `TypeError`.
 
 ---
 
@@ -158,32 +93,13 @@ Total number of rows inserted.
 def update(model: type[BaseModel], where: dict[str, Any], **fields: Any) -> int
 ```
 
-Partial update — only the specified *fields* are written.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[BaseModel]` |  |
-| `where` | `dict[str, Any]` |  |
-
-#### Returns
-
-**Type:** `int`
-
-Number of rows updated.
-
-::: warning Raises
-- Raised if the model is not registered.
-- Raised if any specified field is not found in the model.
-:::
+Updates records matching the `where` criteria with the specified `fields`.
 
 ::: tip Example
 ```python
-    db.update(User, where={"id": 1}, age=26, bio="updated")
+db.update(User, where={"id": 1}, age=26, bio="updated")
 ```
 :::
-
 
 ---
 
@@ -193,29 +109,15 @@ Number of rows updated.
 def delete(model: type[BaseModel], *filters: str, **kwargs: Any) -> int
 ```
 
-Delete all rows matching *filters* and *kwargs*.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[BaseModel]` |  |
-| `filters` | `str` |  |
-
-#### Returns
-
-**Type:** `int`
-
-Number of rows deleted.
+Deletes records matching the criteria.
 
 ::: tip Example
 ```python
-    db.delete(User, id=42)
-    db.delete(User, "age > 50")
-    db.delete(Session, user_id=1, active=True)
+db.delete(User, id=42)
+db.delete(User, "age > 50")
+db.delete(Session, user_id=1, active=True)
 ```
 :::
-
 
 ---
 
@@ -227,29 +129,43 @@ Number of rows deleted.
 def get(model: type[M], *filters: str, **kwargs: Any) -> Optional[M]
 ```
 
-Fetch the first matching row as a Pydantic model, or ``None``.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[M]` |  |
-| `filters` | `str` |  |
-
-#### Returns
-
-**Type:** `Optional[M]`
-
-The retrieved model instance, or None.
+Retrieves the first record matching the criteria. Returns `None` if not found.
 
 ::: tip Example
 ```python
-    user = db.get(User, id=1)
-    user = db.get(User, "age > 30", name="Alice")
-    user = db.get(User, email="taro@example.com")
+user = db.get(User, id=1)
+user = db.get(User, "age > 30", name="Alice")
+user = db.get(User, email="taro@example.com")
 ```
 :::
 
+---
+
+### `stream_query`
+
+```python
+db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
+```
+
+**1.3.0rc1 (release candidate)**. Open with `with` to iterate over validated models using the same filters as `query()`. With `NyanSQLiteAIO` use `async with` and `async for`. Iterate inside the block on the thread or task that opened it.
+
+- Register a model with a single integer primary key. The default order is ascending. Set `desc=True` for descending order. Custom `order_by` and `offset` are unsupported.
+- `page_size` takes an integer from 1 to 1,024. `limit` caps the entire result and takes a nonnegative integer or `None`. Neither accepts `bool`. `desc` takes a `bool`.
+- The first iteration checks the stored primary key definition. All pages share one snapshot. A zero `limit` skips the table read. Leave the block promptly, even on early exit. An enclosing `atomic()` transaction remains open.
+
+[Examples, validation errors and WAL considerations](./streaming)
+
+---
+
+### `stream_select`
+
+```python
+db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
+```
+
+**1.3.0rc1 (release candidate)**. Use the same filters, paging options and context managers as `stream_query()`. Each row is a dictionary decoded like `select()`, without full model validation. The stream reads the primary key internally and only returns requested fields.
+
+`fields` must be a nonempty `list[str]` of distinct names. Malformed lists raise `QueryValidationError` and unknown fields raise `FieldNotFoundError`. [Sync and async examples](./streaming)
 
 ---
 
@@ -259,39 +175,24 @@ The retrieved model instance, or None.
 def query(model: type[M], *filters: str, limit: Optional[int] = None, offset: Optional[int] = None, order_by: Optional[str] = None, desc: bool = False, **kwargs: Any) -> list[M]
 ```
 
-Query rows with optional filtering, ordering, and pagination.
+Searches for data using Django-like filtering and returns a list of model instances.
 
-Supports string filters and operator suffixes (``__gt``, ``__like``, …).
-Since v1.1.4dev1, string filters only support explicit simple comparisons for safety.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[M]` |  |
-| `filters` | `str` |  |
-| `limit` | `Optional[int]` |  |
-| `offset` | `Optional[int]` |  |
-| `order_by` | `Optional[str]` |  |
-| `desc` | `bool` |  |
-
-#### Returns
-
-**Type:** `list[M]`
-
-List of matching model instances.
+- `filters`: String-based filters like `"age > 20"`. Since v1.1.4dev1, only explicit simple comparisons are supported for safety.
+- `kwargs`: Keyword-based filters like `name="Alice"`, `views__gte=100`.
+- `limit` / `offset`: Constraints for the number of results and starting position.
+- `order_by`: Field name to sort by.
+- `desc`: If `True`, sorts in descending order.
 
 ::: tip Example
 ```python
-    db.query(User)                                  # all rows
-    db.query(User, age=25)                          # exact match
-    db.query(User, "age > 20", limit=10)            # string filters
-    db.query(User, age__gte=20, limit=10)           # operator suffixes
-    db.query(User, order_by="name", desc=True)      # ordering
-    db.query(User, order_by="id", limit=20, offset=40)  # pagination
+db.query(User)
+db.query(User, age=25)
+db.query(User, "age > 20", limit=10)
+db.query(User, age__gte=20, limit=10)
+db.query(User, order_by="name", desc=True)
+db.query(User, order_by="id", limit=20, offset=40)
 ```
 :::
-
 
 ---
 
@@ -301,35 +202,14 @@ List of matching model instances.
 def select(model: type[BaseModel], fields: list[str], *filters: str, limit: Optional[int] = None, offset: Optional[int] = None, order_by: Optional[str] = None, desc: bool = False, **kwargs: Any) -> list[dict[str, Any]]
 ```
 
-Partial read — fetch only *fields*, returned as plain dicts.
-
-Avoids loading unused columns for large rows.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[BaseModel]` |  |
-| `fields` | `list[str]` |  |
-| `filters` | `str` |  |
-| `limit` | `Optional[int]` |  |
-| `offset` | `Optional[int]` |  |
-| `order_by` | `Optional[str]` |  |
-| `desc` | `bool` |  |
-
-#### Returns
-
-**Type:** `list[dict[str, Any]]`
-
-List of dicts containing specified fields.
+Retrieves only specific fields and returns them as a list of dictionaries.
 
 ::: tip Example
 ```python
-    db.select(Article, ["title", "views"], author="neko", order_by="views", desc=True)
-    db.select(Article, ["title"], "views > 100")
+db.select(Article, ["title", "views"], author="neko", order_by="views", desc=True)
+db.select(Article, ["title"], "views > 100")
 ```
 :::
-
 
 ---
 
@@ -339,40 +219,18 @@ List of dicts containing specified fields.
 def search(model: type[M], query: str, *, limit: Optional[int] = None) -> list[M]
 ```
 
-Full-text search on all ``Searchable[str]`` fields.
-
-Uses FTS5 ``MATCH`` with BM25 ranking (``ORDER BY rank``).
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[M]` |  |
-| `query` | `str` |  |
-| `limit` | `Optional[int]` |  |
-
-#### Returns
-
-**Type:** `list[M]`
-
-List of matching model instances, ordered by relevance.
-
-::: warning Raises
-- Raised if the model has no Searchable[str] fields.
-:::
+Executes a full-text search using FTS5. Targets fields annotated with `Searchable`.
 
 ::: tip Example
 ```python
-    db.search(Article, "python sqlite")
-    db.search(Article, "python sqlite", limit=5)
+db.search(Article, "python sqlite")
+db.search(Article, "python sqlite", limit=5)
 ```
 
-For field-scoped search, use FTS5 column filter syntax:
 ```python
-    db.search(Article, "title:python")
+db.search(Article, "title:python")
 ```
 :::
-
 
 ---
 
@@ -382,29 +240,15 @@ For field-scoped search, use FTS5 column filter syntax:
 def count(model: type[BaseModel], *filters: str, **kwargs: Any) -> int
 ```
 
-Return the number of rows matching *filters* and *kwargs*.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[BaseModel]` |  |
-| `filters` | `str` |  |
-
-#### Returns
-
-**Type:** `int`
-
-Number of matching rows.
+Returns the count of records matching the criteria.
 
 ::: tip Example
 ```python
-    total  = db.count(User)
-    adults = db.count(User, "age >= 18")
-    adults = db.count(User, age__gte=18)
+total  = db.count(User)
+adults = db.count(User, "age >= 18")
+adults = db.count(User, age__gte=18)
 ```
 :::
-
 
 ---
 
@@ -414,28 +258,14 @@ Number of matching rows.
 def exists(model: type[BaseModel], *filters: str, **kwargs: Any) -> bool
 ```
 
-Return ``True`` if at least one row matches *filters* and *kwargs*.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[BaseModel]` |  |
-| `filters` | `str` |  |
-
-#### Returns
-
-**Type:** `bool`
-
-True if matching rows exist, False otherwise.
+Checks if any record matches the criteria.
 
 ::: tip Example
 ```python
-    if db.exists(User, email="taro@example.com"):
-        ...
+if db.exists(User, email="taro@example.com"):
+    ...
 ```
 :::
-
 
 ---
 
@@ -447,15 +277,7 @@ True if matching rows exist, False otherwise.
 def rebuild_fts(model: type[BaseModel]) -> None
 ```
 
-Rebuild the FTS5 index for *model* (useful after bulk imports).
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `model` | `type[BaseModel]` |  |
-
-
+Rebuilds the full-text search (FTS5) index.
 
 ---
 
@@ -465,8 +287,7 @@ Rebuild the FTS5 index for *model* (useful after bulk imports).
 def vacuum() -> None
 ```
 
-VACUUM the database to reclaim disk space.
-
+Runs the SQLite `VACUUM` command to optimize the database file size.
 
 ---
 
@@ -478,27 +299,42 @@ VACUUM the database to reclaim disk space.
 def execute_raw(sql: str, params: tuple = ()) -> list[dict[str, Any]]
 ```
 
-Execute arbitrary SQL and return rows as dicts.
-
-#### Parameter
-
-| Parameter | Type | Description |
-|---|---|---|
-| `sql` | `str` |  |
-| `params` | `tuple` |  |
-
-#### Returns
-
-**Type:** `list[dict[str, Any]]`
-
-List of result rows as dicts.
+`db.execute_raw(sql, params)` runs the supplied SQL. Bind values using placeholders. It skips model column qualification and decoding.
 
 ::: tip Example
 ```python
-    db.execute_raw("SELECT count(*) AS n FROM user WHERE age > ?", (18,))
+db.execute_raw("SELECT count(*) AS n FROM user WHERE age > ?", (18,))
 ```
 :::
 
+---
+
+## Other Methods
+
+### `plan_migration`
+
+```python
+def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
+```
+
+Return the steps needed to bring an existing table in line with ``model`` without
+changing the database. Print the result or read ``plan.sql`` to review it.
+``fill`` is the same mapping you would pass to ``migrate()``.
 
 ---
 
+### `migrate`
+
+```python
+def migrate(model: type[BaseModel], *, allow_destructive: bool = False, dry_run: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
+```
+
+`db.migrate(Model, backup=True)` creates a backup before applying changes. Dropping columns and other destructive changes require `allow_destructive=True`. Register the model after migration. See [migration constraints and steps](./error_handling).
+
+---
+
+### `atomic`
+
+Group operations using `with db.atomic():` or `async with db.atomic():`. Nested blocks use savepoints. See [transactions](./transactions).
+
+---
