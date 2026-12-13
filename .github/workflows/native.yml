@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'scripts/benchmark_accelerator.py'
       - 'native/**'
       - 'pyproject.toml'
       - 'tox.ini'
@@ -112,3 +113,4 @@ jobs:
           ), "Expected a compiled nyansqlite_native extension"
           PY
           python -I -m pytest -q -rs tests/test_accelerator*.py
+          python -I scripts/benchmark_accelerator.py

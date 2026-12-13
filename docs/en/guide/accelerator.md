@@ -121,3 +121,15 @@ Even with `accelerator="python"`, multi-row reads of eligible models already cal
 The extension accesses Python dictionaries and model attributes and calls Python encoders and decoders. These operations require the global interpreter lock (GIL) on standard CPython builds. Selecting `"rust"` does not release the GIL for these steps. `NyanSQLiteAIO` continues to serialize SQL execution on a single connection.
 
 Performance depends on batch size, duplicate frequency, model conversion and disk I/O. Compare `"python"` and `"rust"` explicitly on the same data and driver. Check that the outputs agree, then time the complete operation, including consumption of streamed results.
+
+## Compare on your machine
+
+Install both packages and run the command from the repository root.
+
+```bash
+python scripts/benchmark_accelerator.py
+```
+
+The script compares insertion and listing of 4,096 rows in separate in-memory databases. It also compares lookups of 4,096 keys at a 75% hit rate, with 32 distinct keys or all distinct keys. It checks stored values, order, misses and shared references for duplicate keys. Each mode runs eight timed rounds in alternating order. The JSON field `median_us` measures the synchronous call until it returns, in microseconds. A `python_over_rust` ratio above 1 means the Rust call had a lower median.
+
+Repeated primary keys are a good first workload to try. For small reads, models with custom conversions or writes dominated by storage latency, measure your actual inputs and storage before choosing. The script excludes disk persistence and concurrency.
