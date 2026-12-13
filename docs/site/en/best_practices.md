@@ -18,13 +18,18 @@ See [sync and async examples and options](./read_options). Match production row 
 
 ### Use `insert_many` for Bulk Inserts
 
-Pass a list of one model type to `insert_many()` to save per-row commits. Split large lists in your application to limit memory. Wrap all batches in `atomic()` if they must roll back together.
+Use `insert()` for a single record. For a list of validated instances of one registered class, use `db.insert_many(users)` or `await db.insert_many(users)` on the async client. Each call groups the inserts in one transaction and returns the count. An empty list returns `0`. Mixing classes, even a parent and subclass, raises `TypeError`. Split large lists in your application to limit memory. Wrap all batches in `atomic()` if they must roll back together.
 
 ```python
-# ✅ Best Practice: Bulk Insert
+# Run on a sync connection after registering User as defined below.
 users = [User(id=i, username=f"User{i}") for i in range(1000)]
-db.insert_many(users)
+written = db.insert_many(users)
+assert written == len(users)
 ```
+
+**1.x prototype after RC3.** When all columns can be read directly from supported fields such as `int` and `str`, both clients pair columns with encoders once per call and pass one row at a time to SQLite in input order. The async client runs conversion and writes in a worker thread.
+
+Models with custom serializers, field exclusions or `serialize_by_alias=True` still use `model_dump()`. Rows retain their order even when the emitted columns vary. A conversion error or constraint violation rolls back the batch. The client chooses the processing method automatically.
 
 ### Leveraging Indexes
 
