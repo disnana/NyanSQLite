@@ -309,3 +309,72 @@ async def test_cancel_during_page_read_drains_worker_and_releases_locks(backend,
         assert not db._conn_lock.locked()
         await db.insert_many(entries(3))
         assert await db.count(Entry) == 3
+
+
+class PagingOptions(BaseModel):
+    id: int
+    page_size: int
+    desc: bool
+    limit: int
+
+
+async def test_stream_mappings_keep_control_names_available_as_fields(backend, tmp_path):
+    path = str(tmp_path / "controls.db")
+    conditions = {"page_size": 1, "desc": True, "limit": 8}
+    with NyanSQLite(path) as db:
+        db.register(PagingOptions)
+        db.insert_many([PagingOptions(id=i, page_size=i % 2, desc=i < 4, limit=8) for i in range(6)])
+        with db.stream_query(PagingOptions, "id >= 1", conditions, page_size=1, desc=True) as rows:
+            assert [row.id for row in rows] == [3, 1]
+        for invalid in ({"id": 3}, {1: "id"}, 1):
+            with pytest.raises(QueryValidationError), db.stream_query(PagingOptions, invalid, id=1):
+                pass
+        with pytest.raises(QueryValidationError):
+            db.select(PagingOptions, [])
+    async with NyanSQLiteAIO(path) as adb:
+        await adb.register(PagingOptions)
+        async with adb.stream_select(PagingOptions, ["id"], conditions, page_size=1, limit=1) as rows:
+            assert [row async for row in rows] == [{"id": 1}]
+        async with adb.atomic():
+            fields = ["page_size"]
+            task = asyncio.create_task(adb.select(PagingOptions, fields, id=3))
+            await asyncio.sleep(0)
+            assert not task.done()
+            fields[:] = ["id"]
+        result = await task
+        assert result == [{"page_size": 1}]
+
+
+def _limit_variables(conn, monkeypatch):
+    if conn.backend == "apsw":
+        import apsw
+        conn._conn.limit(apsw.SQLITE_LIMIT_VARIABLE_NUMBER, 4)
+    elif hasattr(conn._conn, "setlimit"):
+        import sqlite3
+        conn._conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 4)
+    else:
+        assert conn.variable_limit() >= 999
+        monkeypatch.setattr(conn, "variable_limit", lambda: 4)
+
+
+async def test_variable_budget_checked_before_first_row(backend, tmp_path, monkeypatch):
+    path = str(tmp_path / "budget.db")
+    with NyanSQLite(path) as db:
+        db.register(Entry)
+        db.insert_many(entries(1, 2, 3))
+        _limit_variables(db._conn, monkeypatch)
+        with db.stream_query(Entry, id__in=[1, 2, 3], page_size=1) as rows:
+            with pytest.raises(QueryValidationError, match="5 SQL variables"):
+                next(rows)
+        with db.stream_select(Entry, ["id"], id__in=[1, 2, 3], page_size=1, limit=1) as rows:
+            assert list(rows) == [{"id": 1}]
+        with db.stream_query(Entry, id__in=[1, 2], page_size=1) as rows:
+            assert [item.id for item in rows] == [1, 2]
+    async with NyanSQLiteAIO(path) as adb:
+        await adb.register(Entry)
+        _limit_variables(adb._conn, monkeypatch)
+        async with adb.stream_select(Entry, ["id"], id__in=[1, 2, 3], page_size=1) as rows:
+            with pytest.raises(QueryValidationError, match="5 SQL variables"):
+                await rows.__anext__()
+        async with adb.stream_query(Entry, id__in=[1, 2, 3], page_size=1, limit=1) as rows:
+            assert [row.id async for row in rows] == [1]

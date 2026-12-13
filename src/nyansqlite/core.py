@@ -26,7 +26,7 @@ from ._schema import (
     model_to_indexes,
     model_to_table_name,
 )
-from ._stream import page_reader, projected_reader, stream_rows
+from ._stream import page_reader, projected_reader, stream_filters, stream_rows
 from ._types import compile_deserializer, compile_serializer, serialize_value
 from ._update_validation import needs_row_validation, prepare_update
 from ._where_order import keyword_order
@@ -411,7 +411,7 @@ class NyanSQLite:
                         f"テーブル名衝突を検出: "
                         f"{existing_model.__name__} → '{table}' と {model.__name__} → '{table}'。 "
                         f"これはCamelCaseのバリアント (例: 'UserAuth' と 'User_Auth') で発生する可能性があります。 "
-                        f"明示的な __tablename__ のオーバーライドを使用するか、いずれかのモデルの名前を変更してください。"
+                        f"異なるテーブル名になるようにいずれかのモデルの名前を変更してください。"
                     )
 
             if on_mismatch == "migrate":
@@ -707,7 +707,7 @@ class NyanSQLite:
     def stream_query(
         self,
         model: type[M],
-        *filters: str,
+        *filters: str | Mapping[str, Any],
         page_size: int = 128,
         desc: bool = False,
         limit: Optional[int] = None,
@@ -718,13 +718,14 @@ class NyanSQLite:
         ``with db.stream_query(User, active=True) as rows:`` 内の同一スレッドで
         反復してください。``query`` と同じフィルタを使えます。page_size は 1〜1024 です。
         ``desc=True`` なら降順です。``limit`` は全ページを通じた最大件数です。
+        制御引数と同名の列は位置引数の辞書で絞れます。例 ``stream_query(User, {"page_size": 1})``
         反復開始からブロック終了まで読み取りトランザクションを維持します。
         その間は同じ接続から書き込まないでください。
         """
         with self.atomic():
             meta = self._meta(model)
             read = page_reader(
-                self._conn, meta, _build_where(filters, kwargs, model_meta=meta), page_size,
+                self._conn, meta, _build_where(*stream_filters(filters, kwargs), model_meta=meta), page_size,
                 lambda cols, rows: self._from_rows(model, meta, cols, rows),
                 desc=desc, limit=limit,
             )
@@ -736,7 +737,7 @@ class NyanSQLite:
         self,
         model: type[BaseModel],
         fields: list[str],
-        *filters: str,
+        *filters: str | Mapping[str, Any],
         page_size: int = 128,
         desc: bool = False,
         limit: Optional[int] = None,
@@ -747,12 +748,13 @@ class NyanSQLite:
         ``with db.stream_select(User, ["name"], active=True) as rows:`` の内側で
         ``for`` を使ってください。列は select と同じ規則で変換し、モデル全体の検証は行いません。
         fields には重複のない 1 列以上を指定します。主キーは指定した場合だけ辞書に含めます。
+        位置引数の辞書で制御引数と同名の列を指定できます。
         ページ幅、降順、総件数の上限、読み取り時点は stream_query と同じです。
         """
         with self.atomic():
             meta = self._meta(model)
             read = projected_reader(
-                self._conn, meta, model.__name__, fields, _build_where(filters, kwargs, model_meta=meta),
+                self._conn, meta, model.__name__, fields, _build_where(*stream_filters(filters, kwargs), model_meta=meta),
                 page_size=page_size, desc=desc, limit=limit,
             )
             with stream_rows(read) as rows:
@@ -843,6 +845,10 @@ class NyanSQLite:
             >>> db.select(Article, ["title"], "views > 100")
         """
         meta = self._meta(model)
+        # Keep SQL and decoding in agreement if the caller mutates its list.
+        fields = list(fields)
+        if not fields:
+            raise QueryValidationError("fields must not be empty")
         meta.check_fields(fields, model.__name__)
         if order_by:
             meta.check_fields([order_by], model.__name__)

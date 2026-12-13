@@ -96,8 +96,9 @@ class NyanConnection:
         """Read the host parameter budget, including any live per-connection reduction."""
         if self._backend == "apsw":
             return int(self._conn.limit(apsw.SQLITE_LIMIT_VARIABLE_NUMBER))
-        if hasattr(self._conn, "getlimit"):
-            return int(self._conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER))
+        category = getattr(sqlite3, "SQLITE_LIMIT_VARIABLE_NUMBER", None)
+        if category is not None and hasattr(self._conn, "getlimit"):
+            return int(self._conn.getlimit(category))
         # Python < 3.11 has no sqlite3 getlimit/setlimit. Prefer the build's
         # declared limit and use the legacy minimum if diagnostics are absent.
         for row in self._conn.execute("PRAGMA compile_options"):

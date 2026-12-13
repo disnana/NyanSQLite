@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generator, Iterator
+from abc import abstractmethod
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generator, Iterator, Mapping
 from contextlib import asynccontextmanager, closing, contextmanager
 from numbers import Integral
 from typing import Any, Protocol, TypeVar
@@ -26,7 +27,30 @@ class _StreamMeta(Protocol):
     select_columns: str
     decoders: dict[str, Callable[[Any], Any]]
 
-    def check_fields(self, fields: list[str], model_name: str) -> None: ...
+    @abstractmethod
+    def check_fields(self, fields: list[str], model_name: str) -> None:
+        """Raise FieldNotFoundError if any selected field is absent from the model."""
+
+
+def stream_filters(
+    filters: tuple[str | Mapping[str, Any], ...], keywords: dict[str, Any],
+) -> tuple[tuple[str, ...], dict[str, Any]]:
+    """Separate equality/operator mappings from positional comparisons and paging controls."""
+    comparisons: list[str] = []
+    conditions = keywords.copy()
+    for arg in filters:
+        if isinstance(arg, str):
+            comparisons.append(arg)
+        elif isinstance(arg, Mapping):
+            for key, value in arg.items():
+                if not isinstance(key, str):
+                    raise QueryValidationError("Stream filter keys must be strings")
+                if key in conditions:
+                    raise QueryValidationError(f"Duplicate stream filter: {key!r}")
+                conditions[key] = value
+        else:
+            raise QueryValidationError("Stream filters must be comparisons or mappings")
+    return tuple(comparisons), conditions
 
 
 def _check_stream_schema(connection: NyanConnection, table: str, pk: str, hints: dict[str, Any]) -> None:
@@ -93,6 +117,12 @@ def page_reader(
             return []
         width = size if remaining is None else min(size, remaining)
         if after is None:
+            # Run inside the owning worker. Reserve the continuation binding
+            # before emitting any rows so a later page cannot exceed the limit.
+            required = len(params) + 1 + int(remaining is None or remaining > size)
+            budget = connection.variable_limit()
+            if required > budget:
+                raise QueryValidationError(f"Stream needs {required} SQL variables, connection limit is {budget}")
             _check_stream_schema(connection, table, pk, meta.hints)
             columns, rows = connection.execute_rows(first_sql, (*params, width))
         else:

@@ -27,7 +27,7 @@ from ._schema import (
     model_to_indexes,
     model_to_table_name,
 )
-from ._stream import page_reader, projected_reader, stream_rows_aio
+from ._stream import page_reader, projected_reader, stream_filters, stream_rows_aio
 from ._types import compile_deserializer, compile_serializer, serialize_value, small_projection_decoder
 from ._update_validation import needs_row_validation, prepare_update
 from ._where_order import keyword_order
@@ -454,7 +454,7 @@ class NyanSQLiteAIO:
                         f"{existing_model.__name__} → '{table}' but also "
                         f"{model.__name__} → '{table}'. "
                         f"This can happen with CamelCase variants (e.g., 'UserAuth' and 'User_Auth'). "
-                        f"Use explicit __tablename__ override or rename one of the models."
+                        f"Rename one model so their generated table names differ."
                     )
 
             def _register_all() -> None:
@@ -747,7 +747,7 @@ class NyanSQLiteAIO:
     async def stream_query(
         self,
         model: type[M],
-        *filters: str,
+        *filters: str | Mapping[str, Any],
         page_size: int = 128,
         desc: bool = False,
         limit: Optional[int] = None,
@@ -758,13 +758,14 @@ class NyanSQLiteAIO:
         ``async with db.stream_query(User, active=True) as rows:`` 内の同一タスクで
         ``async for`` を使ってください。``query`` と同じフィルタを使えます。page_size は 1〜1024 です。
         ``desc=True`` なら降順です。``limit`` は全ページを通じた最大件数です。
+        制御引数と同名の列は位置引数の辞書で絞れます。例 ``stream_query(User, {"page_size": 1})``
         反復開始からブロック終了まで読み取りトランザクションを維持します。
         その間は同じ接続から書き込まないでください。
         """
         async with self.atomic():
             meta = self._meta(model)
             read = page_reader(
-                self._conn, meta, _build_where(filters, kwargs, model_meta=meta), page_size,
+                self._conn, meta, _build_where(*stream_filters(filters, kwargs), model_meta=meta), page_size,
                 lambda cols, rows: self._from_rows(model, meta, cols, rows),
                 desc=desc, limit=limit,
             )
@@ -776,7 +777,7 @@ class NyanSQLiteAIO:
         self,
         model: type[BaseModel],
         fields: list[str],
-        *filters: str,
+        *filters: str | Mapping[str, Any],
         page_size: int = 128,
         desc: bool = False,
         limit: Optional[int] = None,
@@ -787,12 +788,13 @@ class NyanSQLiteAIO:
         ``async with db.stream_select(User, ["name"], active=True) as rows:`` の内側で
         ``async for`` を使ってください。列は select と同じ規則で変換し、モデル全体の検証は行いません。
         fields には重複のない 1 列以上を指定します。主キーは指定した場合だけ辞書に含めます。
+        位置引数の辞書で制御引数と同名の列を指定できます。
         ページ幅、降順、総件数の上限、読み取り時点は stream_query と同じです。
         """
         async with self.atomic():
             meta = self._meta(model)
             read = projected_reader(
-                self._conn, meta, model.__name__, fields, _build_where(filters, kwargs, model_meta=meta),
+                self._conn, meta, model.__name__, fields, _build_where(*stream_filters(filters, kwargs), model_meta=meta),
                 page_size=page_size, desc=desc, limit=limit,
             )
             async with stream_rows_aio(read, self._run_db_call) as rows:
@@ -888,6 +890,10 @@ class NyanSQLiteAIO:
                                  List of dicts containing specified fields.
         """
         meta = self._meta(model)
+        # Keep SQL and decoding in agreement if the caller mutates its list.
+        fields = list(fields)
+        if not fields:
+            raise QueryValidationError("fields must not be empty")
         meta.check_fields(fields, model.__name__)
         if order_by:
             meta.check_fields([order_by], model.__name__)
