@@ -12,23 +12,19 @@ from pydantic import BaseModel
 
 from ._connection import NyanConnection
 from ._insert import can_bind_fields_directly, insert_dumped_rows, insert_statement, model_insert_row
-from ._migrate import MigrationPlan, run_migration
+from ._migrate import MigrationPlan, register_model, run_migration
 from ._model_sql import model_sql
 from ._projection import decode_projection, projection_sql
 from ._row_validation import direct_row_validator
 from ._schema import (
-    check_fts_schema,
-    check_table_schema,
     get_primary_key,
     model_hints,
-    model_to_ddl,
     model_to_fts5,
-    model_to_indexes,
     model_to_table_name,
 )
 from ._stream import page_reader, projected_reader, stream_filters, stream_rows
-from ._types import compile_deserializer, compile_serializer, serialize_value
-from ._update_validation import needs_row_validation, prepare_update
+from ._types import compile_deserializer, compile_serializer, is_searchable, serialize_value
+from ._update_validation import needs_row_validation, prepare_update, validated_values
 from ._where_order import keyword_order
 from .exceptions import (
     FieldNotFoundError,
@@ -410,49 +406,21 @@ class NyanSQLite:
                     raise TableNameCollisionError(
                         f"テーブル名衝突を検出: "
                         f"{existing_model.__name__} → '{table}' と {model.__name__} → '{table}'。 "
-                        f"これはCamelCaseのバリアント (例: 'UserAuth' と 'User_Auth') で発生する可能性があります。 "
-                        f"異なるテーブル名になるようにいずれかのモデルの名前を変更してください。"
+                        f"snake_case に変換したテーブル名が重ならないモデル名を使用してください。"
                     )
 
-            if on_mismatch == "migrate":
-                run_migration(
-                    self._conn, model, allow_destructive=allow_destructive,
-                    dry_run=False, backup=backup, fill=fill,
-                )
-
-            with self._conn.transaction():
-                self._conn.execute(model_to_ddl(model))
-                check_table_schema(model, self._conn.execute(f'PRAGMA table_info("{table}")'))
-                fts_name = f"{table}_fts"
-                fts_rows = self._conn.execute(
-                    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (fts_name,)
-                )
-                check_fts_schema(
-                    model,
-                    fts_rows[0]["sql"] if fts_rows else None,
-                    self._conn.execute(f'PRAGMA table_info("{fts_name}")') if fts_rows else [],
-                )
-                for idx_sql in model_to_indexes(model):
-                    self._conn.execute(idx_sql)
-
-                fts_create, fts_triggers = model_to_fts5(model)
-                fts_table:  str | None = None
-                fts_fields: list[str]  = []
-                if fts_create:
-                    self._conn.execute(fts_create)
-                    for trig in fts_triggers:
-                        self._conn.execute(trig)
-                    if not fts_rows:
-                        self._conn.execute(f'INSERT INTO "{fts_name}"("{fts_name}") VALUES (?)', ("rebuild",))
-                    from ._types import is_searchable
-                    fts_table  = f"{table}_fts"
-                    fts_fields = [f for f, ann in hints.items() if is_searchable(ann)]
-
-            registry[model] = _Meta(
+            fts = model_to_fts5(model)
+            metadata = _Meta(
                 connection=self._conn, table=table, pk=pk, hints=hints, model=model,
                 strict_deserialization=self._strict_deserialization,
-                fts_table=fts_table, fts_fields=fts_fields,
+                fts_table=f"{table}_fts" if fts[0] else None,
+                fts_fields=[name for name, hint in hints.items() if is_searchable(hint)],
             )
+            register_model(
+                self._conn, model, fts, migrate=on_mismatch == "migrate",
+                allow_destructive=allow_destructive, backup=backup, fill=fill,
+            )
+            registry[model] = metadata
 
     def plan_migration(
         self, model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None
@@ -633,11 +601,8 @@ class NyanSQLite:
         meta.check_fields(list(fields), model.__name__)
         fields, needs_rows = prepare_update(model, fields, meta.needs_row_validation)
 
-        set_parts: list[str] = []
-        set_vals:  list[Any] = []
-        for fname, value in fields.items():
-            set_parts.append(f'"{fname}" = ?')
-            set_vals.append(serialize_value(value, meta.hints[fname]))
+        set_parts = [f'"{name}" = ?' for name in fields]
+        set_vals = () if needs_rows else tuple(serialize_value(value, meta.hints[name]) for name, value in fields.items())
 
         where_clause, where_vals = _build_where((), where, model_meta=meta)
         sql = f'UPDATE "{meta.table}" SET {", ".join(set_parts)} {where_clause}'  # nosec B608
@@ -646,14 +611,11 @@ class NyanSQLite:
             with meta.sql.transaction():
                 if needs_rows:
                     rows = self._conn.execute(f'SELECT {meta.select_columns} FROM "{meta.table}" {where_clause}', tuple(where_vals))
-                    for row in rows:
-                        candidate = {
-                            name: meta.decoders[name](value)
-                            for name, value in row.items() if name in meta.hints
-                        }
-                        candidate.update(fields)
-                        model.model_validate(candidate)
-                self._conn.execute(sql, tuple(set_vals + where_vals))
+                    normalized = validated_values(model, fields, rows, meta.hints, meta.decoders)
+                    if normalized is None:
+                        return 0
+                    set_vals = normalized
+                self._conn.execute(sql, set_vals + tuple(where_vals))
             return self._conn.changes()
 
     # ── DELETE ───────────────────────────────────────────────────────── #

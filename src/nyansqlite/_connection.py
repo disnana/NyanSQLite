@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Iterator
 from contextlib import contextmanager
 from numbers import Integral
 from typing import Any
@@ -109,6 +109,15 @@ class NyanConnection:
     def execute_write(self, sql: str, params: tuple) -> None:
         """Execute a single statement that does not return rows."""
         self._conn.execute(sql, params)
+
+    @contextmanager
+    def iter_rows(self, sql: str) -> Generator[Iterator[tuple], None, None]:
+        """Stream a migration source without holding all rows or assuming a rowid alias."""
+        cursor = self._conn.cursor()
+        try:
+            yield iter(cursor.execute(sql))
+        finally:
+            cursor.close()
 
     def execute_rows(self, sql: str, params: tuple = ()) -> tuple[list[str], list[tuple]]:
         """Fetch raw rows for model construction without building intermediate dicts."""
