@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nyansqlite"
 dynamic = ["version"]
-description = "A dict-like SQLite wrapper with APSW for instant persistence and memory caching"
+description = "A SQLite wrapper for Pydantic models with synchronous and asynchronous queries, projections and streaming"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.9"
@@ -15,12 +15,12 @@ authors = [
 keywords = [
     "sqlite",
     "apsw",
-    "dict",
+    "pydantic",
     "database",
     "persistence",
-    "cache",
-    "key-value",
-    "nosql"
+    "asyncio",
+    "fts5",
+    "streaming"
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",

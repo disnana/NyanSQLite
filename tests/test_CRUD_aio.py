@@ -326,7 +326,7 @@ async def test_concurrent_reads_do_not_wait_for_row_parsing(db, monkeypatch):
 
     def wrapped_execute(sql, params=()):
         nonlocal select_calls
-        if sql.startswith('SELECT * FROM "user"'):
+        if sql.startswith("SELECT ") and ' FROM "user"' in sql:
             select_calls += 1
             if select_calls == 2:
                 loop.call_soon_threadsafe(second_execute_started.set)

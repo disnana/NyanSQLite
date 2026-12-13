@@ -4,7 +4,7 @@ from typing import Annotated
 import pytest
 from pydantic import BaseModel, Field, ValidationError, create_model, model_validator
 
-from nyansqlite import CompositeIndex, NyanSQLite, NyanSQLiteAIO, Searchable
+from nyansqlite import CompositeIndex, NyanSQLite, NyanSQLiteAIO, NyanSQLiteError, Searchable
 from nyansqlite._types import compile_deserializer, deserialize_value
 from nyansqlite.exceptions import FieldNotFoundError, QueryValidationError, SchemaMismatchError
 
@@ -13,6 +13,16 @@ class User(BaseModel):
     id: int
     name: str
     age: int
+
+
+def test_public_exception_base_catches_library_errors():
+    with NyanSQLite() as db:
+        db.register(User)
+        with pytest.raises(NyanSQLiteError) as error:
+            db.query(User, limit=-1)
+        assert isinstance(error.value, QueryValidationError)
+        assert issubclass(SchemaMismatchError, NyanSQLiteError)
+        assert not issubclass(ValidationError, NyanSQLiteError)
 
 
 class Event(BaseModel):

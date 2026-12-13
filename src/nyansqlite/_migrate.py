@@ -189,8 +189,8 @@ def build_plan(
     hints = model_hints(model)
     pk = get_primary_key(model)
     blocked: list[str] = []
-    fill = dict(fill or {})
-    for name in fill:
+    fills = dict(fill or {})
+    for name in fills:
         if name not in hints:
             blocked.append(f"fill['{name}'] is not a field of {model.__name__}")
 
@@ -213,11 +213,11 @@ def build_plan(
 
     missing, extra, incompatible = diff_table(model, effective)
     rows = conn.execute(f'SELECT COUNT(*) AS n FROM "{table}"')[0]["n"]
-    fill_cols = [name for name in fill if name in hints and (name in missing or name in incompatible)]
+    fill_cols = [name for name in fills if name in hints and (name in missing or name in incompatible)]
 
     def new_column_default(name: str) -> tuple[Optional[str], bool]:
         """Return ``(literal, ok)``. ``ok`` is False when existing rows cannot fill the column."""
-        if name in fill:
+        if name in fills:
             return None, True
         _, optional = resolve_type(hints[name])
         has, value, problem = _default_value(model, name, hints[name])
@@ -242,7 +242,7 @@ def build_plan(
     if needs_rebuild:
         for name in missing:
             new_column_default(name)  # records why a column is blocked
-        steps.append(_rebuild_step(model, table, hints, pk, actual, missing, extra, incompatible, fill, fill_cols, rows))
+        steps.append(_rebuild_step(model, table, hints, pk, actual, missing, extra, incompatible, fills, fill_cols, rows))
     else:
         for name in missing:
             literal, ok = new_column_default(name)
@@ -257,7 +257,7 @@ def build_plan(
                 ddl += f" DEFAULT {literal}"
             if not optional and literal is None:
                 # Empty table: SQLite still refuses NOT NULL without a default, so rebuild instead.
-                steps.append(_rebuild_step(model, table, hints, pk, actual, missing, extra, incompatible, fill, fill_cols, rows))
+                steps.append(_rebuild_step(model, table, hints, pk, actual, missing, extra, incompatible, fills, fill_cols, rows))
                 break
             steps.append(MigrationStep("add_column", f"add column {name} ({sql_type})", (Statement(ddl),)))
 

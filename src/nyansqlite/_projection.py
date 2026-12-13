@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from ._types import identity_deserializer
+
+
+def projection_sql(table: str, fields: Iterable[str]) -> str:
+    """Project validated model columns with stable names under either column-name PRAGMA."""
+    # SQLite can treat a missing "field" as a string literal. A qualified
+    # reference must resolve, even if a model default would mask a missing column.
+    return ", ".join(f'"{table}"."{field}" AS "{field}"' for field in fields)
 
 
 def decode_small_row(
