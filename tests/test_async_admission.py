@@ -228,3 +228,21 @@ async def test_close_does_not_overtake_pending_operations(backend):
     assert await asyncio.wait_for(reader, 3) == [{"answer": 42}]
     await asyncio.wait_for(close, 3)
     assert db.get_admission_stats()["waiting"] == db.get_admission_stats()["active"] == 0
+
+
+async def test_delayed_timer_does_not_grant_an_expired_request(monkeypatch):
+    from nyansqlite._admission import Admission
+
+    gate = Admission(1, 60)
+    loop = asyncio.get_running_loop()
+    async with gate.slot():
+        task = asyncio.create_task(gate.slot().__aenter__())
+        await asyncio.sleep(0)
+        assert gate.stats()["waiting"] == 1
+        # Advance the clock without allowing the timer callback to run yet.
+        advanced = loop.time() + 61
+        monkeypatch.setattr(loop, "time", lambda: advanced)
+    with pytest.raises(AdmissionTimeoutError):
+        await task
+    assert gate.stats()["timed_out"] == 1
+    assert gate.stats()["active"] == 0

@@ -48,7 +48,7 @@ class Admission:
                 raise ValueError("admission_timeout must be finite")
         self.limit = limit
         self.timeout = timeout
-        self._waiting: OrderedDict[asyncio.Future[bool], None] = OrderedDict()
+        self._waiting: OrderedDict[asyncio.Future[bool], Optional[float]] = OrderedDict()
         self._closing: Optional[asyncio.Event] = None
         self._active = self._admitted = self._timed_out = 0
         self._cancelled_waiting = self._cancelled_active = 0
@@ -80,7 +80,10 @@ class Admission:
 
     def _release(self) -> None:
         while self._waiting:
-            ticket, _ = self._waiting.popitem(last=False)
+            ticket, deadline = self._waiting.popitem(last=False)
+            # A busy event loop can resume the owner before running overdue timers.
+            if deadline is not None and ticket.get_loop().time() >= deadline:
+                self._expire(ticket)
             if not ticket.done():
                 # Transfer the slot directly, without giving a newcomer a chance to jump the queue.
                 ticket.set_result(True)
@@ -92,8 +95,9 @@ class Admission:
     async def _wait(self) -> bool:
         loop = asyncio.get_running_loop()
         ticket: asyncio.Future[bool] = loop.create_future()
-        self._waiting[ticket] = None
-        timer = loop.call_later(self.timeout, self._expire, ticket) if self.timeout is not None else None
+        deadline = loop.time() + self.timeout if self.timeout is not None else None
+        self._waiting[ticket] = deadline
+        timer = loop.call_at(deadline, self._expire, ticket) if deadline is not None else None
         try:
             return await ticket
         except asyncio.CancelledError:
