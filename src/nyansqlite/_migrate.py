@@ -181,7 +181,7 @@ def build_plan(
     table = model_to_table_name(model)
     try:
         fts_sql, fts_cols = inspect_fts(conn, table)
-        check_indexes(conn, model)
+        existing_indexes = check_indexes(conn, model)
     except SchemaMismatchError as error:
         return MigrationPlan(table, blocked=(str(error),))
     columns = conn.execute(f'PRAGMA main.table_info("{table}")')
@@ -247,7 +247,7 @@ def build_plan(
             not resolve_type(hints[name])[1] and new_column_default(name)[0] is None for name in missing
         )
     if needs_rebuild:
-        blocked.extend(_rebuild_blockers(conn, table, bool(fts_sql)))
+        blocked.extend(_rebuild_blockers(conn, table, bool(fts_sql), existing_indexes))
         if (pk is None or python_type_to_sqlite(hints[pk]) != "INTEGER") and (
             _rowid_alias(actual) is None or _rowid_alias(hints) is None
         ):
@@ -260,7 +260,7 @@ def build_plan(
     if needs_rebuild:
         for name in missing:
             new_column_default(name)  # records why a column is blocked
-        steps.append(_rebuild_step(model, table, hints, pk, actual, missing, extra, incompatible, fills, fill_cols, rows))
+        steps.append(_rebuild_step(model, table, hints, pk, actual, missing, extra, incompatible, fills, fill_cols, rows, existing_indexes))
     else:
         for name in missing:
             literal, ok = new_column_default(name)
@@ -278,9 +278,14 @@ def build_plan(
     return MigrationPlan(table, tuple(steps), tuple(dict.fromkeys(blocked)))
 
 
-def _rebuild_blockers(conn: Any, table: str, has_fts: bool) -> list[str]:
+def _rebuild_blockers(conn: Any, table: str, has_fts: bool, existing_indexes: set[str]) -> list[str]:
     """A generated replacement cannot recreate external schema objects."""
     blocked = []
+    # PRIMARY KEY comes from the model DDL. SQLite's UNIQUE autoindexes
+    # belong to table constraints and cannot be recreated as ordinary indexes.
+    for index in conn.execute(f'PRAGMA main.index_list("{table}")'):
+        if index["origin"] != "pk" and index["name"].lower() not in existing_indexes:
+            blocked.append(f"Manually preserve index or UNIQUE constraint {index['name']} before rebuilding {table}")
     # SQLite applies ON DELETE actions when DROP TABLE removes the source.
     # Rebuilding a child table would also discard its reference definition.
     if conn.execute(
@@ -378,7 +383,7 @@ def _make_copier(
 
 
 def _rebuild_step(
-    model, table, hints, pk, actual, missing, extra, incompatible, fill, fill_cols, rows
+    model, table, hints, pk, actual, missing, extra, incompatible, fill, fill_cols, rows, existing_indexes
 ) -> MigrationStep:
     new = f"{table}__nyan_new"
     quote_identifier(new)
@@ -448,6 +453,10 @@ def _rebuild_step(
         Statement(f'DROP TABLE "{table}"'),
         Statement(f'ALTER TABLE "{new}" RENAME TO "{table}"'),
     ]
+
+    # migrate() can commit without register(). Restore previously enforced
+    # model indexes in this transaction, leaving new declarations to register().
+    statements.extend(Statement(sql) for sql in model_to_indexes(model, only=existing_indexes))
 
     parts = []
     destructive = False

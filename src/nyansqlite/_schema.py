@@ -176,22 +176,24 @@ def _indexes(model: type[BaseModel]) -> dict[str, tuple[tuple[str, ...], bool]]:
     return specs
 
 
-def model_to_indexes(model: type[BaseModel]) -> list[str]:
+def model_to_indexes(model: type[BaseModel], *, only: set[str] | None = None) -> list[str]:
     """Generate indexes from the same definitions used for validation."""
     table = model_to_table_name(model)
     statements = []
     for name, (fields, unique) in _indexes(model).items():
+        if only is not None and name.lower() not in only:
+            continue
         cols = ", ".join(quote_identifier(field) for field in fields)
         modifier = "UNIQUE " if unique else ""
         statements.append(f'CREATE {modifier}INDEX IF NOT EXISTS "{name}" ON "{table}"({cols})')
     return statements
 
 
-def check_indexes(conn: Any, model: type[BaseModel]) -> None:
-    """A same-named index on another table is also a no-op for IF NOT EXISTS."""
+def check_indexes(conn: Any, model: type[BaseModel]) -> set[str]:
+    """Return names of existing indexes whose full definitions match the model."""
     expected = _indexes(model)
     if not expected:
-        return
+        return set()
     table = model_to_table_name(model)
     indexes = {row["name"].lower(): row for row in conn.execute(f'PRAGMA main.index_list("{table}")')}
     for name, (fields, unique) in expected.items():
@@ -216,6 +218,7 @@ def check_indexes(conn: Any, model: type[BaseModel]) -> None:
             f"Index {name} differs from expected {table}{fields}, unique={unique}. "
             "Review the existing definition and duplicates before replacing the index."
         )
+    return {name.lower() for name in expected if name.lower() in indexes}
 
 
 # ── FTS5 virtual table + sync triggers ────────────────────────────────── #

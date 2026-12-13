@@ -324,3 +324,34 @@ async def test_rebuild_keeps_external_generated_columns_and_triggers(db, feature
     if feature != "generated":
         triggers = "SELECT name FROM sqlite_master UNION ALL SELECT name FROM sqlite_temp_master"
         assert {"name": "log"} in await resolve(db.execute_raw(triggers))
+
+
+@pytest.mark.parametrize("constraint", [True, False], ids=["sql-unique", "custom-index"])
+async def test_rebuild_blocks_indexes_outside_the_model(db, constraint):
+    suffix = " UNIQUE" if constraint else ""
+    await resolve(db.execute_raw(f"CREATE TABLE member(id INTEGER PRIMARY KEY, name TEXT NOT NULL{suffix})"))
+    if not constraint:
+        await resolve(db.execute_raw("CREATE INDEX custom_member ON member(name) WHERE id > 0"))
+    await resolve(db.execute_raw("INSERT INTO member VALUES(1,'keep')"))
+    model = create_model("Member", id=(int, ...), name=(str, ...), score=(int, ...))
+    before = await resolve(db.execute_raw("PRAGMA index_list(member)"))
+    assert (await resolve(db.plan_migration(model, fill={"score": 10}))).blocked
+    for method, options in [(db.migrate, {}), (db.register, {"on_mismatch": "migrate"})]:
+        with pytest.raises(MigrationError, match="index|UNIQUE"):
+            await resolve(method(model, fill={"score": 10}, allow_destructive=True, **options))
+    assert await resolve(db.execute_raw("PRAGMA index_list(member)")) == before
+    assert await resolve(db.execute_raw("SELECT * FROM member")) == [{"id": 1, "name": "keep"}]
+
+
+async def test_standalone_rebuild_restores_model_indexes_before_registration(db):
+    old = create_model("Member", id=(int, ...), name=(UniqueIndexed[str], ...))
+    model = create_model("Member", id=(int, ...), name=(UniqueIndexed[str], ...), score=(int, ...))
+    with NyanSQLite(db._conn.path) as writer:
+        writer.register(old)
+        writer.insert(old(id=1, name="keep"))
+    await resolve(db.migrate(model, fill={"score": 10}))
+    error = pytest.importorskip("apsw").ConstraintError if db.backend == "apsw" else sqlite3.IntegrityError
+    with pytest.raises(error):
+        await resolve(db.execute_raw("INSERT INTO member VALUES(2, 'keep', 20)"))
+    await resolve(db.register(model))
+    assert await resolve(db.count(model)) == 1
