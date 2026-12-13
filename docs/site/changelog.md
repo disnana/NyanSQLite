@@ -4,6 +4,10 @@ outline: [2, 3]
 
 # 更新履歴
 
+## 未リリース
+
+- [複数プロセスの書き込み](./transactions)で待機時間と再試行条件を説明し、[非同期の受付制限](./async)と[店舗別の索引選択](./streaming)に実装例を追加しました。ライブラリの既定設定は維持しています。
+
 ## [1.3.0rc2] - 2026-12-13
 
 **リリース候補**。別の仮想環境で、公開前は RC2 のソース直下から `python -m pip install .`、PyPI 公開後は `python -m pip install "nyansqlite==1.3.0rc2"` を実行します。新しい環境での `python -m pip install nyansqlite` は安定版（現在 1.2.1）を選びます。

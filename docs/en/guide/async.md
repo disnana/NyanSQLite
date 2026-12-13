@@ -46,6 +46,31 @@ Await the RC2 methods [`select_as()`, `aggregate()`, `get_many()` and `page_afte
 
 `select()` copies the field list before its first wait once the coroutine starts executing. Creating a coroutine alone does not copy the list. A cancelled `register()` may already have finished in the worker. RC2 reflects that result in the registry. Check the enclosing transaction outcome, `db.registered_models()` and the table before retrying.
 
+## Concurrency for a mixed read and write API
+
+When many tasks share a connection, try a common admission limit for both reads and writes. Share the following object within one event loop. A limit of one is a starting point for measurement. Queuing work on a single connection can increase read latency even with available CPU.
+
+```python
+import asyncio
+
+
+class OrderAccess:
+    def __init__(self, db, model, limit=1):
+        self.db = db
+        self.model = model
+        self.slots = asyncio.Semaphore(limit)
+
+    async def details(self, keys):
+        async with self.slots:
+            return await self.db.get_many(self.model, keys)
+
+    async def add(self, order):
+        async with self.slots:
+            return await self.db.insert(order)
+```
+
+A lower limit can reduce long read waits while making writes wait longer. Measure end-to-end p95 and p99 for each operation, including admission. A semaphore leaves waiting tasks unbounded. Also bound the input queue and decide how to handle a full queue. For multiple operations in `atomic()`, acquire one slot around the entire transaction. Check the stored result before retrying a cancelled write.
+
 ## Reading large results
 
 In 1.3.0rc2 (release candidate), use `async with` for `stream_query()` and `stream_select()`. Existing `await db.query(...)` calls still return lists. Run this inside the `async with NyanSQLiteAIO(...) as db:` block above.

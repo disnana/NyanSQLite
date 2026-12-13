@@ -131,6 +131,36 @@ Smaller pages reduce the number of wide rows in memory and increase the number o
 
 In WAL mode, other connections can write while you read. A long read may delay checkpoints and let the WAL file grow. Other journal modes may cause writers to wait at commit. Keep slow network transfers outside the block. If changes between pages are acceptable, use independent calls such as `query(Item, id__gt=last_id, order_by="id", limit=128)` and save the last processed ID. Separate calls can see different snapshots.
 
+## Choose an index for per-tenant exports
+
+For an export in primary key order, try an index on the equality filter followed by the key, such as `(tenant, id)`. This example reads invoices in ID order even when their timestamps run backwards.
+
+```python
+from nyansqlite import CompositeIndex, NyanSQLite
+from pydantic import BaseModel
+
+
+class Invoice(BaseModel):
+    __nyan_indexes__ = [CompositeIndex("tenant", "id")]
+    id: int
+    tenant: str
+    at_us: int
+    cents: int
+
+
+with NyanSQLite() as db:
+    db.register(Invoice)
+    db.insert_many([
+        Invoice(id=1, tenant="a", at_us=90, cents=500),
+        Invoice(id=2, tenant="b", at_us=20, cents=600),
+        Invoice(id=3, tenant="a", at_us=10, cents=700),
+    ])
+    with db.stream_select(Invoice, ["cents"], tenant="a", page_size=1) as rows:
+        assert [row["cents"] for row in rows] == [500, 700]
+```
+
+For a chronological list, consider [`page_after()`](read_options.md) with `(tenant, at_us, id)`. Using only that index for an ID-ordered export may require a sort on every page. Check the [query plans](https://sqlite.org/eqp.html) for both the first page and the continuation (`id > ?`) on a copy with realistic tenant sizes. If one tenant dominates, [updating planner statistics](https://sqlite.org/lang_analyze.html) alone may change the plan. Compare storage and write costs before adding an index.
+
 ## Compare read times locally
 
 Install the release candidate and `pytest-benchmark`, then run this command from the repository root.

@@ -4,6 +4,10 @@ outline: [2, 3]
 
 # CHANGELOG
 
+## Unreleased
+
+- Documented [writer contention and retry boundaries](./transactions), [async admission limits](./async) and [index selection for per-tenant exports](./streaming). Library defaults are unchanged.
+
 ## [1.3.0rc2] - 2026-12-13
 
 **Release candidate.** Use a separate virtual environment. Run `python -m pip install .` from the RC2 source directory or, once published, `python -m pip install "nyansqlite==1.3.0rc2"`. A fresh `python -m pip install nyansqlite` selects the stable version, currently 1.2.1.
