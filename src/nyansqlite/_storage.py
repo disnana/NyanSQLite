@@ -59,5 +59,6 @@ def storage_stats(conn: NyanConnection) -> StorageStats:
         try:
             stats["filesystem_free_bytes"] = shutil.disk_usage(os.path.dirname(filename)).free
         except OSError:
-            pass
+            # Unavailable filesystem statistics must not report zero free bytes.
+            stats["filesystem_free_bytes"] = None
     return stats

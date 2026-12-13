@@ -21,7 +21,7 @@ def driver(request, monkeypatch):
 def test_memory_and_outer_transaction(driver):
     with NyanSQLite() as db:
         db.register(Note)
-        with pytest.raises(LookupError):
+        with pytest.raises(KeyError) as missing:
             with db.atomic():
                 db.insert(Note(id=1, payload="a" * 65536))
                 stats = db.get_storage_stats()
@@ -29,7 +29,8 @@ def test_memory_and_outer_transaction(driver):
                 for metric in ("database_bytes", "wal_bytes", "shm_bytes", "filesystem_free_bytes"):
                     assert stats[metric] is None
                 assert stats["logical_bytes"] > 65536
-                raise LookupError
+                db.get_many(Note, [1, 2], require_all=True)
+        assert missing.value.args == (2,)
         assert db.query(Note) == []
 
 
