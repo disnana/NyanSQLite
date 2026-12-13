@@ -27,7 +27,7 @@ If the installed extension is broken, lacks a dependency or is incompatible with
 
 ## Reopen the same file
 
-This example saves one product in a temporary database, reopens it in `"auto"` mode and inserts two more. It checks repeated and missing IDs, then reopens the file with Python to verify the row count.
+This example saves one product in a temporary database, reopens it in `"auto"` mode and inserts 64 more. It checks repeated and missing IDs, then reopens the file with Python to verify the row count.
 
 ```python
 from pathlib import Path
@@ -53,15 +53,15 @@ with TemporaryDirectory() as directory:
         info = db.accelerator_info
         print(db.backend, info.requested, info.active, info.version, info.reason)
         assert db.accelerator == info.active
-        db.insert_many([Product(id=2, name="Milk"), Product(id=3, name="Coffee")])
-        rows = db.get_many(Product, [3, 1, 3, 9])
-        assert [row.name if row is not None else None for row in rows] == [
-            "Coffee", "Tea", "Coffee", None
-        ]
+        db.insert_many([Product(id=i, name=f"Item {i}") for i in range(2, 66)])
+        ids = list(range(65, 0, -1))
+        rows = db.get_many(Product, ids + [65, 99], chunk_size=16)
+        assert [row.id if row is not None else None for row in rows] == ids + [65, None]
+        assert rows[0] is rows[-2]
 
     with NyanSQLite(path) as db:
         db.register(Product)
-        assert db.count(Product) == 3
+        assert db.count(Product) == 65
 ```
 
 `db.backend` identifies the SQLite driver (`"apsw"` or `"sqlite3"`). `db.accelerator` is the active mode (`"python"` or `"rust"`). The immutable `AcceleratorInfo` object at `db.accelerator_info` records the requested mode (`requested`), selected mode (`active`), extension version (`version`) and selection reason (`reason`). These properties are available without `await` on both clients.
@@ -70,7 +70,7 @@ With `"auto"`, the last three values are `rust 0.1.0a1 available` when the exten
 
 ## Require Rust on an async connection
 
-Run this independent example with the extension installed. It reads string keys two at a time and preserves request order, including duplicates across pages.
+Run this standalone example with the extension installed. It reads string keys two at a time and preserves request order, including duplicates across pages.
 
 ```python
 import asyncio
@@ -102,12 +102,22 @@ asyncio.run(main())
 
 - For [`get_many()`](read_options.md) and [`stream_many()`](scale_options.md), Rust can validate single-column primary keys (`int`, `str` or `bytes`), deduplicate keys for the lookup and restore request order. The handling of missing keys, including `None` and `require_all=True`, stays the same.
 - For [`insert_many()`](best_practices.md), Rust can build rows from a built-in `list` of models whose fields can be bound directly. Models with custom serializers or field exclusions still use `model_dump()`.
+- For eligible multi-row reads such as `query()` and `get_many()`, Rust maps values to model fields and invokes validation one row at a time.
 - The extension links no separate copy of SQLite. SQL generation and execution, Pydantic validation, serialization and transaction handling follow the existing paths. Keep any application-level encryption in place.
+
+## SQL handling shared by both modes
+
+The synchronous `Product` example has 66 distinct lookup keys. The four full chunks of 16 keys reuse the same SQL string. `get_many()` builds a shorter statement for the last two keys and binds fresh values for every chunk. It converts all 65 fetched rows to models in one batch before restoring the input order, including duplicate and missing positions.
+
+Both Python and Rust modes cache up to 64 strings of `IN` placeholders for `__in` and `get_many()`. Only strings with at most 1,024 placeholders qualify. This cache contains no column names, lookup values or results. SQLite's variable limit and the meaning of `chunk_size` stay the same.
 
 ## Pydantic Core and the GIL
 
-Even with `accelerator="python"`, multi-row reads of eligible models already call `SchemaValidator.validate_python()` from the Rust-based Pydantic Core library directly. Models with custom initialization or model validators still go through their constructors. Both paths validate the data.
+Even with `accelerator="python"`, multi-row reads of eligible models already call `SchemaValidator.validate_python()` from the Rust-based Pydantic Core library directly. With Rust active, both clients check that the current validator is the same object registered for the model. For sufficiently large batches, Rust builds a dictionary for each row and calls that same validator in query order. Smaller batches follow the existing path. The cutoff may change during development.
 
-The extension accesses Python dictionaries and model attributes and calls Python encoders. These operations require the global interpreter lock (GIL) on standard CPython builds. Selecting `"rust"` does not release the GIL for these steps. `NyanSQLiteAIO` continues to serialize SQL execution on a single connection.
+- Rust skips a decoder call only when it recognizes the exact built-in function that returns its input unchanged. Custom decoders and field validators still run in order. Processing stops at the first failing row.
+- Models with custom constructors, model validators, `model_post_init()` or `default_factory` still use their constructors. The same applies if `model_rebuild()` replaces the registered validator. `select_as()` retains its existing result-model validation.
+
+The extension accesses Python dictionaries and model attributes and calls Python encoders and decoders. These operations require the global interpreter lock (GIL) on standard CPython builds. Selecting `"rust"` does not release the GIL for these steps. `NyanSQLiteAIO` continues to serialize SQL execution on a single connection.
 
 Performance depends on batch size, duplicate frequency, model conversion and disk I/O. Compare `"python"` and `"rust"` explicitly on the same data and driver. Check that the outputs agree, then time the complete operation, including consumption of streamed results.

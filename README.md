@@ -32,7 +32,7 @@ NyanSQLiteは、Pydanticモデルをそのままデータベーススキーマ�
 
 追加の比較試験用に、[1.x の一括挿入の試作](https://github.com/disnana/NyanSQLite/pull/27)を含むドラフトに任意の Rust 拡張を追加しました。`1.3.0rc3` と 1.x の試作では `accelerator` 引数は使えません。
 
-対象は `get_many()` と `stream_many()` の主キー処理、および条件を満たす `insert_many()` の行生成です。Python のオブジェクトや変換関数を使う処理には引き続き GIL が必要です。
+対象は `get_many()` と `stream_many()` の主キー処理、`insert_many()` の行生成、複数行の読み取りで列を対応付けて Pydantic Core の検証を呼び出す処理です。対象のモデルや件数には条件があります。Python のオブジェクトや変換関数を使う処理には引き続き GIL が必要です。
 
 `NyanSQLite` と `NyanSQLiteAIO` は既定の `accelerator="python"` で拡張を読み込みません。`"auto"` は拡張自体がない場合だけ Python を選び、`"rust"` は拡張を必須にします。既存の SQLite ファイルを使えます。[ソースからの導入・対象の処理・動作確認](docs/ja/guide/accelerator.md)
 
@@ -478,7 +478,7 @@ NyanSQLite is a type-safe, high-performance SQLite wrapper that transforms Pydan
 
 This draft includes the [1.x bulk insert prototype](https://github.com/disnana/NyanSQLite/pull/27) and adds an optional Rust extension for further comparisons. Both `1.3.0rc3` and the 1.x prototype predate the `accelerator` argument.
 
-The extension handles primary key processing for `get_many()` and `stream_many()` and row construction for eligible `insert_many()` batches. Accessing Python objects and calling Python encoders still require the GIL.
+The extension processes primary keys for `get_many()` and `stream_many()` and builds rows for eligible `insert_many()` batches. On eligible multi-row reads it maps columns to values and calls the existing Pydantic Core validator. Accessing Python objects and calling Python encoders still require the GIL.
 
 `NyanSQLite` and `NyanSQLiteAIO` default to `accelerator="python"` and skip importing the extension. Use `"auto"` to fall back to Python only when the extension itself is missing, or `"rust"` to require it. Existing SQLite files work with all modes. See [installation, supported operations and examples](docs/en/guide/accelerator.md).
 

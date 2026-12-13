@@ -25,7 +25,7 @@ from ._insert import (
 from ._migrate import MigrationPlan, register_model, run_migration
 from ._model_sql import model_sql
 from ._projection import decode_projection, decode_small_row, is_identity_projection, projection_sql
-from ._row_validation import direct_row_validator
+from ._row_validation import decode_models, direct_row_validator
 from ._schema import (
     get_primary_key,
     model_hints,
@@ -584,13 +584,7 @@ class NyanSQLiteAIO:
         return model(**data)
 
     def _from_rows(self, model: type[M], meta: _Meta, cols: list[str], rows: list[tuple]) -> list[M]:
-        decoders = [(name, meta.decoders.get(name)) for name in cols]
-        if meta.row_validator is not None and meta.row_validator is model.__pydantic_validator__:
-            validate = meta.row_validator.validate_python
-            return [validate({name: decode(value) for (name, decode), value in zip(decoders, row)
-                              if decode is not None}) for row in rows]
-        return [model(**{name: decode(value) for (name, decode), value in zip(decoders, row)
-                         if decode is not None}) for row in rows]
+        return decode_models(model, meta.row_validator, meta.decoders, cols, rows, self._native)
 
     # ── INSERT ───────────────────────────────────────────────────────── #
 

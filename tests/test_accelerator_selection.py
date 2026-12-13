@@ -40,6 +40,7 @@ def extension(monkeypatch):
         __version__="0.1.0a1",
         prepare_keys=Mock(side_effect=lambda keys, base: list(dict.fromkeys(keys))),
         restore_order=Mock(side_effect=lambda keys, found: [found.get(k) for k in keys]),
+        decode_rows=Mock(side_effect=AssertionError("unexpected batch decoding")),
         insert_rows=Mock(side_effect=_python_rows),
     )
     loader = Mock(return_value=api)
@@ -117,6 +118,7 @@ async def test_broken_module_before_open(client, extension, tmp_path, mode, fail
         ("prepare_keys", None),
         ("restore_order", 1),
         ("insert_rows", False),
+        ("decode_rows", None),
     ],
 )
 async def test_incompatible_module_before_open(client, extension, tmp_path, key, value):

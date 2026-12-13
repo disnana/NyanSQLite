@@ -6,6 +6,8 @@
 
 This unpublished draft includes the 1.x prototype below for further comparisons. It adds the [optional Rust accelerator](docs/en/guide/accelerator.md) to both clients. The new keyword-only `accelerator` defaults to `"python"`. Use `db.accelerator_info` to check the selected mode independently of `db.backend`. The extension is a separate local build.
 
+On eligible multi-row reads, Rust maps each row to a dictionary and calls the same Pydantic Core validator in query order. Custom field decoders and validators still run.
+
 Both modes reuse up to 64 common `IN` placeholder shapes. Within a `get_many()` call, equal-sized chunks reuse one SQL string with fresh bindings.
 
 ### 1.x prototype
@@ -259,6 +261,10 @@ Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[a
 ### 2.0.0a1 開発ビルド
 
 追加の比較試験に使う未公開のドラフトです。下記の 1.x 向け試作を含み、同期版と非同期版に[任意の Rust アクセラレーター](docs/ja/guide/accelerator.md)を追加しました。キーワード専用の `accelerator` の既定値は `"python"` です。`db.backend` とは別に `db.accelerator_info` で選択結果を確認できます。拡張は本体と別にローカルでビルドします。
+
+条件を満たす複数行の読み取りでは、Rust 側で行ごとに列名と値の辞書を作り、取得順に従来の Pydantic Core の検証を呼び出します。独自の列変換やフィールド検証も実行します。
+
+Python と Rust の両モードで、`IN` 句のプレースホルダーを最大 64 パターンまで再利用します。`get_many()` の 1 回の呼び出しでは、同じ件数のチャンクに同じ SQL を使い、値を毎回バインドします。
 
 ### 1.x 向け試作
 

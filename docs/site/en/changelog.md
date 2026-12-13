@@ -10,6 +10,8 @@ outline: [2, 3]
 
 This unpublished draft includes the 1.x prototype below for further comparisons. It adds the [optional Rust accelerator](./accelerator) to both clients. The new keyword-only `accelerator` defaults to `"python"`. Use `db.accelerator_info` to check the selected mode independently of `db.backend`. The extension is a separate local build.
 
+On eligible multi-row reads, Rust maps each row to a dictionary and calls the same Pydantic Core validator in query order. Custom field decoders and validators still run.
+
 Both modes reuse up to 64 common `IN` placeholder shapes. Within a `get_many()` call, equal-sized chunks reuse one SQL string with fresh bindings.
 
 ### 1.x prototype

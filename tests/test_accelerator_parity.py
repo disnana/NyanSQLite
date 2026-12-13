@@ -198,6 +198,22 @@ class InterruptedDate(date):
         raise StopIteration("encoder stopped")
 
 
+async def abort_after_recovering_from_failed_batches(db, duplicate, invalid, interrupted):
+    async with enter(db.atomic()):
+        await resolve(db.insert_many([Record(id=1)]))
+        for error, last in (
+            (duplicate, Record(id=1)),
+            (ValueError, invalid),
+            (OverflowError, Record(id=2**65)),
+            (RuntimeError, interrupted),  # A callback cannot silently end executemany.
+        ):
+            with pytest.raises(error):
+                await resolve(db.insert_many([Record(id=2), last]))
+            assert await resolve(db.get_many(Record, [1, 2])) == [Record(id=1), None]
+        assert await resolve(db.insert_many([Record(id=2)])) == 1
+        raise RuntimeError("abort outer")
+
+
 async def test_failed_batches_preserve_outer_transaction(connect, backend):
     duplicate = sqlite3.IntegrityError if backend == "sqlite3" else sys.modules["apsw"].ConstraintError
     invalid = Record(id=3, detail={})
@@ -208,17 +224,5 @@ async def test_failed_batches_preserve_outer_transaction(connect, backend):
         async with connect(accelerator) as db:
             await resolve(db.register(Record))
             with pytest.raises(RuntimeError, match="abort outer"):
-                async with enter(db.atomic()):
-                    await resolve(db.insert_many([Record(id=1)]))
-                    for error, last in (
-                        (duplicate, Record(id=1)),
-                        (ValueError, invalid),
-                        (OverflowError, Record(id=2**65)),
-                        (RuntimeError, interrupted),  # A callback cannot silently end executemany.
-                    ):
-                        with pytest.raises(error):
-                            await resolve(db.insert_many([Record(id=2), last]))
-                        assert await resolve(db.get_many(Record, [1, 2])) == [Record(id=1), None]
-                    assert await resolve(db.insert_many([Record(id=2)])) == 1
-                    raise RuntimeError("abort outer")
+                await abort_after_recovering_from_failed_batches(db, duplicate, invalid, interrupted)
             assert await resolve(db.count(Record)) == 0

@@ -1,6 +1,7 @@
 """Choose CPU helpers once, before opening the client's SQLite connection."""
 from __future__ import annotations
 
+from abc import abstractmethod
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from importlib import import_module
@@ -28,13 +29,29 @@ class AcceleratorInfo:
 
 
 class NativeAPI(Protocol):
-    def prepare_keys(self, keys: tuple[Any, ...], base: type) -> list[Any] | None: ...
+    @abstractmethod
+    def prepare_keys(self, keys: tuple[Any, ...], base: type) -> list[Any] | None:
+        raise NotImplementedError
 
-    def restore_order(self, keys: tuple[Any, ...], found: dict[Any, _M]) -> list[_M | None]: ...
+    @abstractmethod
+    def restore_order(self, keys: tuple[Any, ...], found: dict[Any, _M]) -> list[_M | None]:
+        raise NotImplementedError
 
+    @abstractmethod
+    def decode_rows(
+        self,
+        decoders: list[tuple[str, Callable[[Any], Any] | None]],
+        rows: list[tuple],
+        validate: Callable[..., _M],
+        identity: Callable[[Any], Any],
+    ) -> list[_M]:
+        raise NotImplementedError
+
+    @abstractmethod
     def insert_rows(
         self, fields: tuple[str, ...], encoders: dict[str, Callable[[Any], Any]], objs: list[BaseModel],
-    ) -> Iterator[tuple[Any, ...]]: ...
+    ) -> Iterator[tuple[Any, ...]]:
+        raise NotImplementedError
 
 
 def select_accelerator(requested: Accelerator) -> tuple[AcceleratorInfo, NativeAPI | None]:
@@ -61,7 +78,7 @@ def select_accelerator(requested: Accelerator) -> tuple[AcceleratorInfo, NativeA
     if (
         type(api) is not int or api != _API_VERSION
         or not isinstance(version, str) or not version
-        or not all(callable(getattr(module, name, None)) for name in ("prepare_keys", "restore_order", "insert_rows"))
+        or not all(callable(getattr(module, name, None)) for name in ("prepare_keys", "restore_order", "insert_rows", "decode_rows"))
     ):
         raise AcceleratorUnavailableError(f"Incompatible nyansqlite-native. Expected API version {_API_VERSION}.")
     reason: Literal["explicit", "available"] = "available" if requested == "auto" else "explicit"

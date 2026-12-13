@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 use pyo3::prelude::*;
 
+mod decode;
 mod insert;
 mod keys;
 
@@ -12,5 +13,6 @@ fn nyansqlite_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(keys::prepare_keys, module)?)?;
     module.add_function(wrap_pyfunction!(keys::restore_order, module)?)?;
     module.add_function(wrap_pyfunction!(insert::insert_rows, module)?)?;
+    module.add_function(wrap_pyfunction!(decode::decode_rows, module)?)?;
     Ok(())
 }
