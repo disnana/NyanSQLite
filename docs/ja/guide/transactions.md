@@ -103,6 +103,34 @@ RC2 の [`get_many()` と `page_after()`](read_options.md) は、前者が全チ
 
 一緒に確定したい操作を `atomic()` でまとめると、1件ごとのコミットを省けます。大きなトランザクションほど他の書き込みを待たせる可能性があります。WAL でも同時に書き込める接続は一つです。分割を検討するときは、途中まで確定した状態を許容できるか、再試行時に二重適用を防げるかを確認してください。
 
+## 複数プロセスから同じファイルに書き込む
+
+プロセスを起動してから各ワーカーで接続を開きます。移行は先に済ませ、書き込みの競合が続く場合は、書き込みを一つのワーカーに集約する方法も検討してください。
+
+### 接続ごとに待ち時間を選ぶ
+
+RC2 の新しい接続では通常、APSW の待ち時間は 0 ms、標準の sqlite3 では 5,000 ms です。実際の設定を確認し、必要なら接続後、モデル登録前に変更します。次は短い競合に備えて 250 ms にする例です。
+
+```python
+from nyansqlite import NyanSQLite
+
+with NyanSQLite("jobs.db") as db:
+    before = db.execute_raw("PRAGMA busy_timeout")[0]["timeout"]
+    db.execute_raw("PRAGMA busy_timeout = 250")
+    after = db.execute_raw("PRAGMA busy_timeout")[0]["timeout"]
+    print(db.backend, before, after)
+```
+
+非同期版は各 `db.execute_raw(...)` を `await` してから結果を参照します。[busy_timeout](https://www.sqlite.org/pragma.html#pragma_busy_timeout) はその接続の既存のビジーハンドラーを置き換えます。接続を開く処理には適用されません。待ち時間を増やすと応答も遅くなり得ます。SQL 全体の処理時間の上限は別に設けてください。
+
+### 読み取った後に競合したら
+
+WAL で `atomic()` 内の読み取り後に別の接続が更新を確定すると、元の接続での書き込みが [SQLITE_BUSY_SNAPSHOT](https://www.sqlite.org/rescode.html#busy_snapshot)（517）になることがあります。待っても古いスナップショットは更新されません。
+
+1. 例外を最外側の `atomic()` の外まで伝えてロールバックします。APSW の `BusyError.extendedresult` または Python 3.11 以降の `sqlite3.OperationalError.sqlite_errorcode` を確認します。
+2. 安全にやり直せる場合に限り、回数と期限を決めて新しい取引で読み取りから再実行します。たとえば在庫を読み直し、引き当て可能か再判定して残数を計算します。
+3. 通知や外部 API の呼び出しはコミット後に行い、必要に応じて重複を防ぐ ID を使います。確定結果が不明な場合は先に保存状態を確認してください。
+
 ## 関連リファレンス
 
 - [NyanSQLite API リファレンス](../api/nyansqlite.md)
