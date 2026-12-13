@@ -40,6 +40,18 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+## Reading large results
+
+In 1.3.0.dev0 (unreleased), use `async with` for `stream_query()` and `stream_select()`. Existing `await db.query(...)` calls still return lists. Run this inside the `async with NyanSQLiteAIO(...) as db:` block above.
+
+```python
+async with db.stream_query(Article, page_size=128) as rows:
+    async for row in rows:
+        print(row.id)
+```
+
+Consume rows in the task that opened the block. Leave the block even on early exit. Allow `CancelledError` to propagate and let in-flight SQLite work and cleanup finish before reusing the connection. See [reading dictionaries and snapshot behavior](streaming.md).
+
 ## Notes
 
 - Most operations, including `register()`, must be awaited.

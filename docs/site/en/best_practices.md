@@ -63,6 +63,10 @@ next_page = (
 )
 ```
 
+### Choose the validation scope and snapshot lifetime
+
+For a consistent full scan, try [streaming reads](./streaming) in 1.3.0.dev0 (unreleased). Choose `stream_query()` when you need whole-model validation or `stream_select()` when dictionaries let you skip large columns. For a small list view, `query()` or `select()` with a `limit` keeps the read short.
+
 ## Security
 
 ### Automatic Parameterization

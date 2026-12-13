@@ -11,13 +11,14 @@ A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly
   - [Tutorial](./tutorial)
   - [Validation](./validation)
   - [Async Support](./async)
+  - [Streaming Reads](./streaming)
   - [Transactions](./transactions)
   - [Error Handling](./error_handling)
   - [Best Practices](./best_practices)
   - [Encryption](./encryption)
   - [Exceptions](./exceptions)
 - [API Reference](#api-reference)
-  - [NyanSQLite](../api)
+  - [NyanSQLite](./api)
 
 ---
 
@@ -105,6 +106,7 @@ For more detailed information, please refer to the following guides:
 - **[Tutorial](./tutorial)**: Extended examples including multiple tables and advanced features.
 - **[Validation](./validation)**: Schema validation and data handling with Pydantic.
 - **[Async Support](./async)**: Using NyanSQLite in asynchronous environments.
+- **[Streaming Reads](./streaming)** — Iterate over models or selected fields in 1.3.0.dev0 (unreleased).
 - **[Transactions](./transactions)**: Ensuring data integrity and optimizing bulk writes.
 - **[Error Handling](./error_handling)**: Handling exceptions and troubleshooting.
 - **[Best Practices](./best_practices)**: Recommended patterns for production use.
@@ -117,4 +119,4 @@ For more detailed information, please refer to the following guides:
 
 Complete documentation for all classes and methods.
 
-- **[NyanSQLite](../api)**
+- **[NyanSQLite](./api)**

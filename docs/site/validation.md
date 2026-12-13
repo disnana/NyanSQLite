@@ -87,6 +87,10 @@ db.insert(Profile(
 db = NyanSQLite("app.db", strict_deserialization=True)
 ```
 
+## 読み取り時の検証
+
+[ストリーミング](./streaming) では、`stream_query()` が `query()` と同じモデル検証をページごとに行います。`stream_select()` と `select()` は指定列を復号した辞書を返し、モデル全体の検証を省きます。フィールド間の制約や独自バリデータに依存する処理にはモデルを使ってください。
+
 ## 関連リファレンス
 
 - [NyanSQLite API リファレンス](./api)

@@ -135,5 +135,6 @@ if db.exists(User, id=1):
 
 ## Next Steps
 
+- [Stream large results](./streaming) — `stream_query()` / `stream_select()`
 - See [validation](./validation) for detailed validation.
 - See [API Reference](./api) for full method documentation.

@@ -49,6 +49,18 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+## 大きな結果を読み取る
+
+1.3.0.dev0（未リリース）の `stream_query()` と `stream_select()` は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
+
+```python
+async with db.stream_query(User, page_size=128) as rows:
+    async for row in rows:
+        print(row.id)
+```
+
+反復はブロックを開いたタスクで行います。途中でやめる場合もブロックを抜けてください。`CancelledError` は呼び出し元へ伝播させ、実行中の SQLite 操作と後処理が完了してから接続を再利用します。[辞書の取得と読み取り時点](./streaming)
+
 ## メソッド一覧
 
 `NyanSQLite` (同期版) とほぼ同じ API を非同期（`await` 可能）として提供しています：

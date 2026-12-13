@@ -1,63 +1,38 @@
-# Exceptions Reference
+# Exceptions
 
-NanaSQLite provides fine-grained exception classes for each operation type.
+NyanSQLite exports these exception classes:
 
-## Exception Hierarchy
+| Exception | When it occurs |
+| --- | --- |
+| `NyanSQLiteError` | Base class for the library-specific exceptions below |
+| `ModelNotRegisteredError` | A model is used before registration |
+| `FieldNotFoundError` | A field is absent from the model |
+| `QueryValidationError` | A filter or pagination value is invalid |
+| `SearchNotEnabledError` | `search()` is called on a model without searchable fields |
+| `TableNameCollisionError` | Different models map to the same table name |
+| `SchemaMismatchError` | An existing table differs from the model being registered |
+| `MigrationError` | A migration or backup cannot proceed |
 
-```
-NanaSQLiteError (base class)
-├── NanaSQLiteValidationError    # Data validation errors
-├── NanaSQLiteDatabaseError      # DB operation errors
-├── NanaSQLiteTransactionError   # Transaction errors
-├── NanaSQLiteConnectionError    # Connection errors
-│   └── NanaSQLiteClosedError    # Closed-state errors
-├── NanaSQLiteLockError          # Lock acquisition errors
-└── NanaSQLiteCacheError         # Cache errors
-```
+[Streaming reads](streaming.md) raise `QueryValidationError` for invalid paging, key types or field lists. Using a stream from another thread or task raises `RuntimeError`. A mismatched table key raises `SchemaMismatchError`. [Column changes after registration](error_handling.md) can surface as backend errors during a read.
 
-## NanaSQLiteError
+Invalid model input or update values raise Pydantic's `ValidationError`. SQLite failures retain APSW or `sqlite3` exception types; they are not wrapped in `NyanSQLiteError`.
 
-Base class for all NanaSQLite exceptions.
-
-## NanaSQLiteValidationError
-
-Raised when data validation fails (with `validkit-py` schema validation).
-
-## NanaSQLiteDatabaseError
-
-Raised during SQLite operations. Has `original_error` attribute for the underlying error.
-
-## NanaSQLiteTransactionError
-
-Raised for transaction issues: double-begin, commit/rollback outside transaction.
-
-## NanaSQLiteConnectionError
-
-Raised for database connection errors.
-
-### NanaSQLiteClosedError
-
-Subclass of `NanaSQLiteConnectionError`. Raised when operating on a closed database.
-
-## NanaSQLiteLockError
-
-Raised when database lock acquisition fails within `lock_timeout`.
-
-## NanaSQLiteCacheError
-
-Raised during cache operation errors.
-
-## Imports
+In 1.3.0.dev0 (unreleased), import the base exception directly from the package as shown below. To support 1.2.1 as well, use `from nyansqlite.exceptions import NyanSQLiteError`.
 
 ```python
-from nanasqlite import (
-    NanaSQLiteError,
-    NanaSQLiteValidationError,
-    NanaSQLiteDatabaseError,
-    NanaSQLiteTransactionError,
-    NanaSQLiteConnectionError,
-    NanaSQLiteClosedError,
-    NanaSQLiteLockError,
-    NanaSQLiteCacheError,
-)
+from pydantic import ValidationError
+from nyansqlite import NyanSQLiteError, SchemaMismatchError
+
+try:
+    # Register a model or perform an operation.
+    ...
+except SchemaMismatchError:
+    # Explicit schema migration is required.
+    ...
+except ValidationError:
+    # A model value is invalid.
+    ...
+except NyanSQLiteError:
+    # Another library-specific error occurred.
+    ...
 ```

@@ -77,6 +77,24 @@ for hit in results:
 db.close()
 ```
 
+### 大量の行を読み取る（1.3.0.dev0、未リリース）
+
+開発版のソースを取得し、仮想環境でリポジトリ直下から `python -m pip install -e .` を実行してください。上の例の `db.close()` の前で、検証済みのモデルを使う場合と、指定列だけを辞書で受け取る場合を試せます。
+
+```python
+with db.stream_query(Article, author="neko", page_size=128) as rows:
+    for article in rows:
+        print(article.title)
+
+with db.stream_select(Article, ["title"], desc=True, limit=10) as rows:
+    for row in rows:
+        print(row["title"])
+```
+
+単一の整数主キーを順にたどり、1回の走査中は同じスナップショットを読みます。`page_size` はページごとの上限、`limit` は合計の上限です。`stream_select()` はモデル全体の検証を省きます。読み終えたらすぐにブロックを抜けてください。`NyanSQLiteAIO` では `async with` と `async for` を使います。
+
+[同期・非同期の実行例と WAL の注意点](docs/ja/guide/streaming.md) · [API](docs/ja/api/nyansqlite.md) · [変更履歴](CHANGELOG.md#更新履歴)
+
 ### ⚙️ コンストラクタオプション
 
 ```python
@@ -275,14 +293,13 @@ except ValueError as e:
 
 #### クエリパラメータの検証
 
-不正なクエリパラメータ（型の不一致など）は `QueryValidationError` として検出されます。
+負の `limit` など、不正なページング指定は `QueryValidationError` になります。
 
 ```python
 from nyansqlite import QueryValidationError
 
 try:
-    # 型が不正な場合は例外が発生
-    db.query(Article, views__gt="not_a_number")
+    db.query(Article, limit=-1)
 except QueryValidationError as e:
     print(f"Invalid query parameter: {e}")
 ```
@@ -362,6 +379,8 @@ db.register(User)
 型から読み取れない部分は自分で指定します。カラム名の変更はモデルの `__nyan_renames__ = {"新": "旧"}`、新しいカラムや型を変えるカラムの値は `fill={"列": 値または関数(row)}` です。`db.register(User, on_mismatch="migrate")` なら登録時に自動で移行し、`backup=True` で変更前にDBをコピーします(既定はなし)。
 
 すべて1つのトランザクションで実行され、失敗すると元に戻ります。
+
+**1.3.0.dev0 への移行**　別接続の列変更で参照列が消えた場合、生成 SQL が列名を文字列として読み込む誤動作を防ぎます。SQLite の二重引用符付き文字列互換機能（DQS）が有効でも、欠落した通常列はバックエンドの例外、暗黙の行 ID と同じ名前の実列が消えた場合は `SchemaMismatchError` になります。走査を終えてモデルと実テーブルを照合し、新しい接続で再登録してください。[変更時の対処](docs/ja/guide/error_handling.md)
 
 ### 🧹 メンテナンス
 
@@ -448,6 +467,24 @@ results = db.search(Post, "SQLite")
 
 db.close()
 ```
+
+### Stream large result sets (1.3.0.dev0, unreleased)
+
+To try the development version, run `python -m pip install -e .` in a virtual environment at the root of this checkout. Insert these examples before `db.close()` in the quick start.
+
+```python
+with db.stream_query(Post, author="neko", page_size=128) as rows:
+    for post in rows:
+        print(post.title)
+
+with db.stream_select(Post, ["title"], desc=True, limit=10) as rows:
+    for row in rows:
+        print(row["title"])
+```
+
+Both methods read one snapshot in integer primary key order. `page_size` caps each page and `limit` caps the overall result. Choose `stream_query()` for validated models or `stream_select()` for dictionaries without full model validation. Leave the block promptly to release the read. With `NyanSQLiteAIO`, use `async with` and `async for`.
+
+[Sync and async examples and WAL considerations](docs/en/guide/streaming.md) · [API](docs/en/api/nyansqlite.md) · [Changelog](CHANGELOG.md)
 
 ### 📚 API Reference
 
@@ -589,14 +626,13 @@ Use **strict mode** for critical applications where data integrity validation is
 
 #### Query Parameter Validation
 
-Invalid query parameters (type mismatches) are caught and reported as `QueryValidationError`:
+Invalid pagination values such as a negative `limit` raise `QueryValidationError`.
 
 ```python
 from nyansqlite import QueryValidationError
 
 try:
-    # TypeError if parameter type is invalid
-    db.query(Post, views__gt="not_a_number")
+    db.query(Post, limit=-1)
 except QueryValidationError as e:
     print(f"Invalid query parameter: {e}")
 ```
@@ -619,6 +655,7 @@ try:
     db.register(User_Auth)  # TableNameCollisionError
 except TableNameCollisionError as e:
     print(f"Table name collision: {e}")
+```
 
 ### 🔄 Schema migration
 
@@ -634,6 +671,8 @@ db.register(User)
 State what the types cannot tell yourself: `__nyan_renames__ = {"new": "old"}` on the model for renamed columns, and `fill={"column": value_or_function(row)}` for new or converted columns. `db.register(User, on_mismatch="migrate")` migrates during registration, and `backup=True` copies the database before any change (off by default).
 
 Everything runs in one transaction and rolls back on failure.
+
+**Upgrading to 1.3.0.dev0**  If another connection drops or renames a referenced ordinary column, generated SQL now surfaces a backend error even when SQLite accepts double-quoted string literals (DQS). Missing explicit row ID aliases raise `SchemaMismatchError`. Finish active reads, check the model against the table and register on a fresh connection. See [handling schema changes](docs/en/guide/error_handling.md).
 
 ### 🔗 Resources
 

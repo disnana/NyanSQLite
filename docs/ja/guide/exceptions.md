@@ -1,63 +1,38 @@
-# 例外クラスリファレンス
+# 例外クラス
 
-NanaSQLite は操作の種類ごとに細分化された例外クラスを提供しています。
+NyanSQLite が公開する例外は次のとおりです。
 
-## 例外階層
+| 例外 | 発生する場面 |
+| --- | --- |
+| `NyanSQLiteError` | 以下のライブラリ固有例外の基底クラス |
+| `ModelNotRegisteredError` | 未登録モデルを操作した |
+| `FieldNotFoundError` | モデルにないフィールドを指定した |
+| `QueryValidationError` | 検索条件やページング指定が不正 |
+| `SearchNotEnabledError` | 全文検索対象のないモデルで `search()` した |
+| `TableNameCollisionError` | 異なるモデルが同じテーブル名に対応した |
+| `SchemaMismatchError` | 既存テーブルと登録するモデルのスキーマが異なる |
+| `MigrationError` | 移行の実行条件やバックアップ先に問題がある |
 
-```
-NanaSQLiteError（基底クラス）
-├── NanaSQLiteValidationError    # データ検証エラー
-├── NanaSQLiteDatabaseError      # DB 操作エラー
-├── NanaSQLiteTransactionError   # トランザクションエラー
-├── NanaSQLiteConnectionError    # 接続エラー
-│   └── NanaSQLiteClosedError    # クローズ済みエラー
-├── NanaSQLiteLockError          # ロック取得エラー
-└── NanaSQLiteCacheError         # キャッシュエラー
-```
+[ストリーミング](streaming.md) で不正なページ指定、主キー型、列リストを使うと `QueryValidationError`、別スレッドや別タスクで反復すると `RuntimeError` になります。主キー定義と実テーブルの不一致は `SchemaMismatchError` です。[登録後の列変更](error_handling.md) は参照時にバックエンドの例外になることがあります。
 
-## NanaSQLiteError
+モデルの入力・更新値の検証には Pydantic の `ValidationError` が使われます。SQLite 自体のエラーは APSW または `sqlite3` の例外として届き、`NyanSQLiteError` には包まれません。
 
-すべての NanaSQLite 例外の基底クラスです。
-
-## NanaSQLiteValidationError
-
-データバリデーションに失敗した場合（`validkit-py` スキーマ検証）。
-
-## NanaSQLiteDatabaseError
-
-SQLite 操作中のエラー。`original_error` 属性で元の例外を保持。
-
-## NanaSQLiteTransactionError
-
-トランザクションの二重開始、外部での commit/rollback 呼び出し。
-
-## NanaSQLiteConnectionError
-
-データベース接続エラー。
-
-### NanaSQLiteClosedError
-
-`NanaSQLiteConnectionError` のサブクラス。クローズ済みDBへの操作。
-
-## NanaSQLiteLockError
-
-`lock_timeout` 内にロック取得できなかった場合。
-
-## NanaSQLiteCacheError
-
-キャッシュ操作中のエラー。
-
-## インポート
+1.3.0.dev0（未リリース）では、以下のように例外の基底クラスをパッケージから直接読み込めます。1.2.1 でも動くコードには `from nyansqlite.exceptions import NyanSQLiteError` を使います。
 
 ```python
-from nanasqlite import (
-    NanaSQLiteError,
-    NanaSQLiteValidationError,
-    NanaSQLiteDatabaseError,
-    NanaSQLiteTransactionError,
-    NanaSQLiteConnectionError,
-    NanaSQLiteClosedError,
-    NanaSQLiteLockError,
-    NanaSQLiteCacheError,
-)
+from pydantic import ValidationError
+from nyansqlite import NyanSQLiteError, SchemaMismatchError
+
+try:
+    # モデル登録や操作
+    ...
+except SchemaMismatchError:
+    # 明示的なスキーマ移行が必要
+    ...
+except ValidationError:
+    # モデルの値が不正
+    ...
+except NyanSQLiteError:
+    # その他のライブラリ固有エラー
+    ...
 ```

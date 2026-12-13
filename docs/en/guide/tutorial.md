@@ -135,6 +135,7 @@ if db.exists(User, id=1):
 
 ## Next Steps
 
+- [Stream large results](streaming.md) — `stream_query()` / `stream_select()`
 - See [validation.md](validation.md) for detailed validation.
 - See [performance.md](performance.md) for performance tuning.
-- See [API Reference](../api/NyanSQLite.md) for full method documentation.
+- See [API Reference](../api/nyansqlite.md) for full method documentation.

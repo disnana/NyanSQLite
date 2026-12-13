@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## [1.3.0.dev0] - Unreleased
+
+### Added
+
+- Added `stream_query()` and `stream_select()` to both clients. The former yields validated Pydantic models. The latter yields dictionaries of decoded fields and only includes the primary key when requested.
+- Read a registered model with one integer primary key from a single snapshot. Set `page_size` to 1–1,024 rows (default 128), `desc=True` for descending order and `limit` for a total cap. Existing `query()` and `select()` calls still return lists.
+- Exported the base exception as `from nyansqlite import NyanSQLiteError`. The existing `nyansqlite.exceptions` import remains available.
+
+### Fixes and upgrade notes
+
+- Qualified model columns in generated SQL. If a column is renamed or dropped after registration, SQLite’s double-quoted string compatibility (DQS) can no longer turn the missing column name into a literal and silently return incorrect values or matches. Column naming PRAGMAs preserve the requested dictionary keys in `select()`.
+- Explicit `rowid`, `oid` and `_rowid_` model columns are checked before access. If one disappears, `SchemaMismatchError` prevents reading the hidden SQLite row ID.
+- Disambiguated `search()` when an ordinary column shares a name with an FTS5 hidden column.
+- Finish reading before changing the schema. A reference to a missing ordinary column now surfaces a backend error. Call `register()` to check the entire table against the model. `execute_raw()` and the connection’s DQS settings are unchanged.
+
+[Streaming guide](docs/en/guide/streaming.md) · [Handling schema changes](docs/en/guide/error_handling.md)
+
+---
+
 ## [1.2.1] - 2026-12-09
 
 ### 🚀 Performance
@@ -164,6 +183,50 @@
 ---
 
 # 更新履歴
+
+## [1.3.0.dev0] - 未リリース
+
+### 追加
+
+- 同期・非同期に `stream_query()` と `stream_select()` を追加しました。前者は Pydantic で検証したモデル、後者は指定列を復号した辞書を返します。辞書に主キーを含めるかは `fields` で選べます。
+- 単一の整数主キーを持つ登録済みモデルを、一つのスナップショット内で読み取れます。`page_size` は1〜1,024行（既定128）、`desc=True` で降順、`limit` で全体の件数を制限できます。既存の `query()`、`select()` は引き続きリストを返します。
+- 例外の基底クラスを `from nyansqlite import NyanSQLiteError` で読み込めるようにしました。従来の `nyansqlite.exceptions` からの読み込みも利用できます。
+
+### 修正と移行時の注意
+
+- モデルから生成する SQL で列をテーブル名付きで参照します。登録後に別接続で列が削除・改名されても、SQLite の DQS が列名を文字列として扱い、誤った値や検索結果を返す問題を防ぎます。`select()` の辞書のキーは列名表示の PRAGMA に影響されません。
+- モデルに `rowid`、`oid`、`_rowid_` という実列がある場合はアクセス前に確認し、消えていれば暗黙の行 ID を読み込まずに `SchemaMismatchError` を送出します。
+- `search()` で通常列と FTS5 の隠し列が同名の場合にも検索対象を区別します。
+- 読み取りブロックを抜けてからスキーマを変更してください。存在しない通常列の参照はバックエンドの例外になります。モデルと実テーブル全体の照合には `register()` を使います。`execute_raw()` と接続の DQS 設定は変更しません。
+
+[ストリーミングの使い方](docs/ja/guide/streaming.md) · [スキーマ変更時の対処](docs/ja/guide/error_handling.md)
+
+---
+
+## [1.2.1] - 2026-12-09
+
+### 🚀 パフォーマンス
+- 小さい非同期読み取りを高速化しました。
+
+### セキュリティ
+- 開発用の追加依存から `tox` を分離し、ロックファイルから脆弱な `filelock` を除きました。CI の `tox` は修正版の `filelock` を使います。
+
+---
+
+## [1.2.0] - 2026-11-19
+
+### ✨ 追加
+- `migrate()` と `plan_migration()`(同期・非同期)を追加しました。モデルを変更したあと、既存のテーブルをモデルに合わせます。カラムの追加は、そのまま実行します。カラムの削除、型の変更、NOT NULL の追加には `allow_destructive=True` が必要です。1回の移行は1つのトランザクションで実行し、失敗すると元に戻ります。`plan_migration()` にも `fill=` を渡せます。
+- テーブルを作り直すときは、入れ替える前に、コピーした値が新しいカラムの型に収まっているかを確認します。整数の主キーを持たないテーブルでは、`rowid` を引き継ぎます。
+- モデルに `__nyan_renames__ = {"新しい名前": "古い名前"}` を書くと、値を引き継いでカラム名を変更できます。`fill={"カラム名": 値 または 関数(row)}` で、新しいカラムや型を変えるカラムの値を指定できます。どちらも、移行済みのカラムには何もしないので、起動時のコードに残したままでも再実行できます。
+- `register(model, on_mismatch="migrate")` で、登録の前に `migrate()` を実行します。既定の `"error"` は、これまでどおり止まります。
+- `backup=True`(またはパス)で、移行が何かを変更する前に、`VACUUM INTO` でデータベースファイルをコピーします。既定ではバックアップを取りません。
+- `MigrationError`、`MigrationPlan`、`MigrationStep` を公開しました。
+
+### 🔧 変更
+- `SchemaMismatchError` のメッセージに、`plan_migration()` と `migrate()` を案内する文を加えました。`register()` は、既定では既存のテーブルを変更しません。
+
+---
 
 ## [1.1.7] - 2026-11-17
 

@@ -135,5 +135,6 @@ if db.exists(User, id=1):
 
 ## 次のステップ
 
+- [大量の行を読み取る](./streaming) — `stream_query()` / `stream_select()`
 - 詳細なバリデーションについては [validation](./validation) を参照
 - APIの全容は [APIリファレンス](./api) を参照

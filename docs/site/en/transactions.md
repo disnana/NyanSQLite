@@ -10,8 +10,8 @@ Bulk processing methods such as `insert_many` in NyanSQLite automatically use tr
 
 NyanSQLite performs the following steps during bulk operations:
 
-1. Issues `BEGIN` (or `BEGIN IMMEDIATE`).
-2. Processes data in chunks.
+1. Issues `BEGIN` at the outermost level or `SAVEPOINT` when nested.
+2. Processes the rows.
 3. Issues `COMMIT` if all operations succeed.
 4. Issues `ROLLBACK` if an error occurs.
 
@@ -57,6 +57,10 @@ with db.atomic():
     # Committed here
 ```
 
+## Transactions during a scan
+
+In 1.3.0.dev0 (unreleased), [`stream_query()` and `stream_select()`](./streaming) hold an `atomic()` block across pages. Pages share a transaction. After `break`, leave the streaming block promptly before reusing the connection. If there is an enclosing `atomic()` block, its snapshot stays open until that transaction ends. Watch WAL growth during long reads.
+
 ## Performance Optimization
 
 Using transactions drastically improves SQLite's write performance by reducing the number of disk synchronizations (fsync).
@@ -69,5 +73,5 @@ Using transactions drastically improves SQLite's write performance by reducing t
 
 ## Related References
 
-- [NyanSQLite API Reference](../api)
+- [NyanSQLite API Reference](./api)
 - [APSW Transaction Documentation](https://rogerbinns.github.io/apsw/connection.html#apsw.Connection.transaction)

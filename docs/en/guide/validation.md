@@ -87,7 +87,11 @@ When loading data from the database, you can control the behavior for corrupted 
 db = NyanSQLite("app.db", strict_deserialization=True)
 ```
 
+## Validation on reads
+
+When [streaming](streaming.md), `stream_query()` applies the same model validation as `query()` to each page. `stream_select()` and `select()` return dictionaries of decoded fields without full model validation. Choose models when you rely on cross-field constraints or custom validators.
+
 ## Related References
 
-- [NyanSQLite API Reference](../api/NyanSQLite.md)
+- [NyanSQLite API Reference](../api/nyansqlite.md)
 - [Pydantic Documentation](https://docs.pydantic.dev/)

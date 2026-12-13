@@ -11,13 +11,14 @@ Pydanticモデルをそのままデータベーススキーマとして利用で
   - [チュートリアル](guide/tutorial.md)
   - [バリデーション](guide/validation.md)
   - [非同期サポート](guide/async.md)
+  - [大量の行の読み取り](guide/streaming.md)
   - [トランザクション](guide/transactions.md)
   - [エラーハンドリング](guide/error_handling.md)
   - [パフォーマンス](guide/performance.md)
   - [ベストプラクティス](guide/best_practices.md)
   - [暗号化](guide/encryption.md)
   - [例外クラス](guide/exceptions.md)
-- [APIリファレンス](api.md)
+- [APIリファレンス](api/nyansqlite.md)
 
 ---
 
@@ -104,6 +105,7 @@ db.close()
 - **[チュートリアル](guide/tutorial.md)**: 複数テーブルや高度な機能を含む詳細な例。
 - **[バリデーション](guide/validation.md)**: Pydanticによるスキーマ検証とデータ型の扱い。
 - **[非同期サポート](guide/async.md)**: 非同期環境での使用方法。
+- **[大量の行の読み取り](guide/streaming.md)** — 1.3.0.dev0（未リリース）でモデルや指定列を1件ずつ処理する。
 - **[トランザクション](guide/transactions.md)**: データの整合性と一括書き込みの最適化。
 - **[エラーハンドリング](guide/error_handling.md)**: 例外処理とトラブルシューティング。
 - **[パフォーマンス](guide/performance.md)**: NyanSQLiteの速度チューニング。
@@ -117,4 +119,4 @@ db.close()
 
 全クラス・メソッドの完全なドキュメント。
 
-- **[NyanSQLite](api/NyanSQLite.md)**
+- **[NyanSQLite](api/nyansqlite.md)**

@@ -11,8 +11,13 @@ NyanSQLite exports these exception classes:
 | `SearchNotEnabledError` | `search()` is called on a model without searchable fields |
 | `TableNameCollisionError` | Different models map to the same table name |
 | `SchemaMismatchError` | An existing table differs from the model being registered |
+| `MigrationError` | A migration or backup cannot proceed |
+
+[Streaming reads](./streaming) raise `QueryValidationError` for invalid paging, key types or field lists. Using a stream from another thread or task raises `RuntimeError`. A mismatched table key raises `SchemaMismatchError`. [Column changes after registration](./error_handling) can surface as backend errors during a read.
 
 Invalid model input or update values raise Pydantic's `ValidationError`. SQLite failures retain APSW or `sqlite3` exception types; they are not wrapped in `NyanSQLiteError`.
+
+In 1.3.0.dev0 (unreleased), import the base exception directly from the package as shown below. To support 1.2.1 as well, use `from nyansqlite.exceptions import NyanSQLiteError`.
 
 ```python
 from pydantic import ValidationError

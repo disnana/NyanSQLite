@@ -135,6 +135,7 @@ if db.exists(User, id=1):
 
 ## 次のステップ
 
+- [大量の行を読み取る](streaming.md) — `stream_query()` / `stream_select()`
 - 詳細なバリデーションについては [validation.md](validation.md) を参照
 - パフォーマンスの詳細は [performance.md](performance.md) を参照
-- APIの全容は [APIリファレンス](../api.md) を参照
+- APIの全容は [APIリファレンス](../api/nyansqlite.md) を参照

@@ -9,61 +9,37 @@ PydanticネイティブなSQLiteラッパー NyanSQLite クラスのドキュメ
 ## NyanSQLite
 
 ```python
-class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False)
+class NyanSQLite(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None)
 ```
 
-PydanticネイティブなSQLiteラッパー。
+- `path` (str): データベースファイルのパス。デフォルトはメモリ内データベース (`:memory:`)。
+- `wal` (bool): WAL (Write-Ahead Logging) モードを有効にするかどうか。デフォルトは `True`。
+- `strict_deserialization` (bool): `True` の場合、データ読み込み時のデシリアライズ失敗で例外を発生させます。`False`（デフォルト）の場合、警告を出して生データを返します。
+- `statement_cache_size` で SQL 文のキャッシュ件数を指定します。`None` はバックエンドの既定値です。
 
 ## NyanSQLiteAIO
 
 ```python
-class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False)
+class NyanSQLiteAIO(path: str = ':memory:', wal: bool = True, strict_deserialization: bool = False, statement_cache_size: Optional[int] = None)
 ```
 
-`NyanSQLite` の非同期版です。
+`NyanSQLiteAIO` は同じオプションを受け取ります。[非同期操作](./async) と [ストリームの使い分け](./streaming) を参照してください。
 
-内部では `asyncio.to_thread` を使って SQLite 操作をイベントループ外で実行しつつ、接続アクセスを安全に保護します。
-書き込み系操作は排他的に処理され、読み取り系は接続ロックの保持時間を短く保つよう実装されています。
-ほとんどのメソッドは `async` で定義されているため、呼び出し時に `await` が必要です。
-
-詳細は [非同期サポート](./async) を参照してください。
-
-NyanSQLiteを初期化します。
-
-#### 引数名
-
-| 引数名 | 型 | 説明 |
-|---|---|---|
-| `path` | `str` | データベースファイルのパス。デフォルトは `":memory:"` です。 |
-| `wal` | `bool` | WAL (Write-Ahead Logging) モードを有効にするかどうか。デフォルトは `True` です。 |
-| `strict_deserialization` | `bool` | デシリアライズ時に厳密なチェックを行うかどうか。`True` の場合は不正データで例外を投げ、`False` の場合は警告を出して生の値を返します。 |
-
-
+`db.backend` は使用中のバックエンド名（`"apsw"` または `"sqlite3"`）を返すプロパティです。トランザクションは [`atomic()`](./transactions) で管理します。
 
 ---
-
-## コンストラクタ
 
 ## コアメソッド
 
 ### `register`
 
 ```python
-def register(model: type[BaseModel]) -> None
+def register(model: type[BaseModel], *, on_mismatch: str = 'error', allow_destructive: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> None
 ```
 
-Pydanticモデルを登録し、対応するテーブル、インデックス、FTS5仮想テーブルを作成します。
+Pydanticモデルを登録し、対応するテーブル、インデックス、FTS5仮想テーブルを自動的に作成します。
 
-#### 引数名
-
-| 引数名 | 型 | 説明 |
-|---|---|---|
-| `model` | `type[BaseModel]` | 登録するPydanticモデルクラス。 |
-
-::: warning 例外
-- TableNameCollisionError: 同じテーブル名を持つ別のモデルが既に登録されている場合に発生します。
-:::
-
+既定ではスキーマが異なると `SchemaMismatchError` になります。登録後に別接続で列を変更すると、1.3.0.dev0 以降の生成 SQL は通常の列が消えていれば参照時にバックエンドの例外を返します。[再登録と移行手順](./error_handling)
 
 ---
 
@@ -73,8 +49,7 @@ Pydanticモデルを登録し、対応するテーブル、インデックス、
 def close() -> None
 ```
 
-データベース接続を閉じます。
-
+基盤となるデータベース接続を閉じます。
 
 ---
 
@@ -92,7 +67,6 @@ def registered_models() -> list[str]
 
 list[str]: モデル名のリスト。
 
-
 ---
 
 ## CRUD操作
@@ -104,6 +78,7 @@ def insert(obj: M) -> M
 ```
 
 Pydanticモデルのインスタンスをデータベースに挿入します。
+Pydanticによる検証後、INSERTします。オブジェクトは変更されずに返されます。
 
 #### 引数名
 
@@ -116,12 +91,10 @@ Pydanticモデルのインスタンスをデータベースに挿入します。
 **Type:** `M`
 
 M: 挿入されたオブジェクト（変更なし）。
-       The inserted object (unchanged).
 
 ::: warning 例外
 - ModelNotRegisteredError: モデルが登録されていない場合に発生します。
 :::
-
 
 ---
 
@@ -132,10 +105,8 @@ def insert_many(objs: list[M]) -> int
 ```
 
 複数のモデルインスタンスを1つのトランザクションで一括挿入します。
-Bulk-insert multiple model instances in a single transaction.
 
-SQLiteの変数バインド制限（デフォルト 32766）を考慮し、大きなデータセットは自動的に分割して挿入されます。
-(default 32766). This prevents SQLITE_TOOBIG errors on very large datasets.
+executemany() で各行を順次シリアライズし、1つのトランザクションで挿入します。
 
 #### 引数名
 
@@ -152,7 +123,6 @@ int: 挿入された行数。
 ::: warning 例外
 - ModelNotRegisteredError: モデルが登録されていない場合に発生します。
 :::
-
 
 ---
 
@@ -185,10 +155,9 @@ int: 更新された行数。
 
 ::: tip 使用例
 ```python
-    db.update(User, where={"id": 1}, age=26, bio="updated")
+db.update(User, where={"id": 1}, age=26, bio="updated")
 ```
 :::
-
 
 ---
 
@@ -216,12 +185,11 @@ int: 削除された行数。
 
 ::: tip 使用例
 ```python
-    db.delete(User, id=42)
-    db.delete(User, "age > 50")
-    db.delete(Session, user_id=1, active=True)
+db.delete(User, id=42)
+db.delete(User, "age > 50")
+db.delete(Session, user_id=1, active=True)
 ```
 :::
-
 
 ---
 
@@ -234,7 +202,6 @@ def get(model: type[M], *filters: str, **kwargs: Any) -> Optional[M]
 ```
 
 条件に一致する最初の行をPydanticモデルとして取得します。一致しない場合は `None` を返します。
-Fetch the first matching row as a Pydantic model, or ``None``.
 
 #### 引数名
 
@@ -252,12 +219,39 @@ Optional[M]: 取得されたモデルインスタンス、または None。
 
 ::: tip 使用例
 ```python
-    user = db.get(User, id=1)
-    user = db.get(User, "age > 30", name="Alice")
-    user = db.get(User, email="taro@example.com")
+user = db.get(User, id=1)
+user = db.get(User, "age > 30", name="Alice")
+user = db.get(User, email="taro@example.com")
 ```
 :::
 
+---
+
+### `stream_query`
+
+```python
+db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
+```
+
+**1.3.0.dev0（未リリース）** で追加。`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
+
+- 単一の整数主キーを持つ登録済みモデルが対象です。昇順が既定で、`desc=True` で降順になります。`order_by` と `offset` は使えません。
+- `page_size` は1〜1,024の整数、`limit` は全体の上限（0以上の整数または `None`）です。どちらにも `bool` は使えません。`desc` は `bool` です。
+- 走査中は同じスナップショットを保持します。早期終了時もブロックを抜けて解放してください。`atomic()` 内では外側のトランザクションが続きます。
+
+[実行例・検証エラー・WAL の注意点](./streaming)
+
+---
+
+### `stream_select`
+
+```python
+db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
+```
+
+**1.3.0.dev0（未リリース）** で追加。`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
+
+`fields` は重複のない空でない `list[str]` です。形式が不正な場合は `QueryValidationError`、未知の列は `FieldNotFoundError` になります。[同期・非同期の例](./streaming)
 
 ---
 
@@ -270,8 +264,6 @@ def query(model: type[M], *filters: str, limit: Optional[int] = None, offset: Op
 フィルタリング、ソート、ページネーションを使用して行を検索します。
 
 文字列フィルタおよび演算子サフィックス（`__gt`, `__like` など）をサポートしています。
-v1.1.4dev1 以降、文字列フィルタは安全のため明示的な単純比較のみサポートします。
-Supports string filters and operator suffixes (``__gt``, ``__like``, …).
 
 #### 引数名
 
@@ -282,7 +274,7 @@ Supports string filters and operator suffixes (``__gt``, ``__like``, …).
 | `limit` | `Optional[int]` | 取得する最大行数。 |
 | `offset` | `Optional[int]` | 取得を開始するオフセット行数。 |
 | `order_by` | `Optional[str]` | ソートに使用するフィールド名。 |
-| `desc` | `bool` | 降順でソートするかどうか。デフォルトは False（昇順）。 Whether to order in descending order. Defaults to False (ascending). **kwargs (Any): キーワード形式のフィルタ条件。 |
+| `desc` | `bool` | 降順でソートするかどうか。デフォルトは False（昇順）。 **kwargs (Any): キーワード形式のフィルタ条件。 |
 | `kwargs` |  | キーワード形式のフィルタ条件。 |
 
 #### 戻り値
@@ -293,15 +285,14 @@ list[M]: 取得されたモデルインスタンスのリスト。
 
 ::: tip 使用例
 ```python
-    db.query(User)                                  # all rows
-    db.query(User, age=25)                          # exact match
-    db.query(User, "age > 20", limit=10)            # string filters
-    db.query(User, age__gte=20, limit=10)           # operator suffixes
-    db.query(User, order_by="name", desc=True)      # ordering
-    db.query(User, order_by="id", limit=20, offset=40)  # pagination
+db.query(User)                                  # 全ての行
+db.query(User, age=25)                          # 完全一致
+db.query(User, "age > 20", limit=10)            # 文字列フィルタ
+db.query(User, age__gte=20, limit=10)           # 演算子サフィックス
+db.query(User, order_by="name", desc=True)      # ソート
+db.query(User, order_by="id", limit=20, offset=40)  # ページネーション
 ```
 :::
-
 
 ---
 
@@ -336,11 +327,10 @@ list[dict[str, Any]]: 指定されたフィールドを含む辞書のリスト�
 
 ::: tip 使用例
 ```python
-    db.select(Article, ["title", "views"], author="neko", order_by="views", desc=True)
-    db.select(Article, ["title"], "views > 100")
+db.select(Article, ["title", "views"], author="neko", order_by="views", desc=True)
+db.select(Article, ["title"], "views > 100")
 ```
 :::
-
 
 ---
 
@@ -351,28 +341,25 @@ def search(model: type[M], query: str, *, limit: Optional[int] = None) -> list[M
 ```
 
 すべての `Searchable[str]` フィールドに対して全文検索を実行します。
-Full-text search on all ``Searchable[str]`` fields.
 
 FTS5の `MATCH` を使用し、BM25アルゴリズムでランク付け（`ORDER BY rank`）されます。
-Uses FTS5 ``MATCH`` with BM25 ranking (``ORDER BY rank``).
 
 #### 引数名
 
 | 引数名 | 型 | 説明 |
 |---|---|---|
 | `model` | `type[M]` | 検索対象のモデルクラス。 |
-| `query` | `str` | 検索クエリ文字列。 limit (Optional[int]): 取得する最大行数。 |
+| `query` | `str` | FTS5検索クエリ文字列。 limit (Optional[int]): 取得する最大行数。 |
 | `limit` | `Optional[int]` | 取得する最大行数。 |
 
 #### 戻り値
 
 **Type:** `list[M]`
 
-list[M]: 検索結果に一致するモデルインスタンスのリスト（ランク順）。
+list[M]: 検索結果に一致するモデルインスタンスのリスト（関連度順）。
 
 ::: warning 例外
 - SearchNotEnabledError: モデルに `Searchable[str]` フィールドが定義されていない場合に発生します。
-- Raised if the model has no Searchable[str] fields.
 :::
 
 ::: tip 使用例
@@ -382,12 +369,10 @@ list[M]: 検索結果に一致するモデルインスタンスのリスト（�
 ```
 
 フィールドを限定した検索には FTS5 のカラム指定構文が使用できます:
-For field-scoped search, use FTS5 column filter syntax:
 ```python
     db.search(Article, "title:python")
 ```
 :::
-
 
 ---
 
@@ -415,12 +400,11 @@ int: 条件に一致した行数。
 
 ::: tip 使用例
 ```python
-    total  = db.count(User)
-    adults = db.count(User, "age >= 18")
-    adults = db.count(User, age__gte=18)
+total  = db.count(User)
+adults = db.count(User, "age >= 18")
+adults = db.count(User, age__gte=18)
 ```
 :::
-
 
 ---
 
@@ -431,7 +415,6 @@ def exists(model: type[BaseModel], *filters: str, **kwargs: Any) -> bool
 ```
 
 フィルタ条件に一致する行が少なくとも1つ存在するかどうかを返します。
-Return ``True`` if at least one row matches *filters* and *kwargs*.
 
 #### 引数名
 
@@ -449,11 +432,10 @@ bool: 存在する場合は True、そうでない場合は False。
 
 ::: tip 使用例
 ```python
-    if db.exists(User, email="taro@example.com"):
-        ...
+if db.exists(User, email="taro@example.com"):
+    ...
 ```
 :::
-
 
 ---
 
@@ -465,16 +447,13 @@ bool: 存在する場合は True、そうでない場合は False。
 def rebuild_fts(model: type[BaseModel]) -> None
 ```
 
-モデルの FTS5 インデックスを再構築します。大量のデータインポート後などに有用です。
-Rebuild the FTS5 index for *model* (useful after bulk imports).
+モデルの FTS5 インデックスを再構築します（大量のデータインポート後などに有用です）。
 
 #### 引数名
 
 | 引数名 | 型 | 説明 |
 |---|---|---|
 | `model` | `type[BaseModel]` | インデックスを再構築するモデルクラス。 |
-
-
 
 ---
 
@@ -485,7 +464,6 @@ def vacuum() -> None
 ```
 
 データベースを VACUUM してディスク領域を解放します。
-
 
 ---
 
@@ -514,10 +492,77 @@ list[dict[str, Any]]: 結果行のリスト（各行は辞書）。
 
 ::: tip 使用例
 ```python
-    db.execute_raw("SELECT count(*) AS n FROM user WHERE age > ?", (18,))
+db.execute_raw("SELECT count(*) AS n FROM user WHERE age > ?", (18,))
 ```
 :::
 
+---
+
+## その他のメソッド
+
+### `plan_migration`
+
+```python
+def plan_migration(model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
+```
+
+既存テーブルをモデルに合わせるための手順を、DBを変更せずに返します。
+
+Return the steps needed to bring an existing table in line with ``model`` without
+changing the database. Print the result or read ``plan.sql`` to review it.
+``fill`` is the same mapping you would pass to ``migrate()``.
 
 ---
 
+### `migrate`
+
+```python
+def migrate(model: type[BaseModel], *, allow_destructive: bool = False, dry_run: bool = False, backup: bool | str | os.PathLike[str] | None = None, fill: Optional[Mapping[str, Any]] = None) -> MigrationPlan
+```
+
+既存テーブルをモデルの定義に合わせます。実行後に ``register()`` を呼んでください。
+
+カラム追加・カラム名の変更のようにデータを失わない変更は、そのまま実行されます。
+カラム削除・型変更・NOT NULLの追加は ``allow_destructive=True`` が必要です。
+すべての変更は1つのトランザクションで実行され、失敗すると元に戻ります。
+
+型から推測できない部分は利用者が指定します。
+
+* カラム名の変更: モデルに ``__nyan_renames__ = {"新しい名前": "古い名前"}`` を書く。
+* 新しいカラムや型を変えるカラムの値: ``fill={"カラム名": 値 または 関数(row)}``。
+  関数には既存の行(カラム名→保存されている値の辞書)が渡されます。
+
+#### 引数名
+
+| 引数名 | 型 | 説明 |
+|---|---|---|
+| `model` | `type[BaseModel]` | 合わせる先のPydanticモデル。 |
+| `allow_destructive` | `bool` | データが変わる・失われる可能性のある変更を許可します。 |
+| `dry_run` | `bool` | Trueの場合は計画だけを返し、DBは変更しません。 |
+| `backup` | `bool \| str \| os.PathLike[str] \| None` | Trueで ``<DBファイル>.bak-<日時>`` に、文字列/パスでその場所に、 変更の前にDBをコピーします(``VACUUM INTO``)。既定は行いません。 |
+| `fill` | `Optional[Mapping[str, Any]]` | 上記のとおり、カラムごとの値の指定。すでに移行済みのカラムは無視されるので、 起動時のコードに残しておいても再実行できます。 |
+
+::: warning 例外
+- MigrationError: 実行できない変更がある、許可が足りない、または途中で失敗した場合。
+:::
+
+---
+
+### `atomic`
+
+```python
+def atomic() -> Generator[None, None, None]
+```
+
+トランザクション（ATOMICブロック）を開始します。
+入れ子のブロックは SAVEPOINT で保護されます。
+
+::: tip 使用例
+```python
+with db.atomic():
+    db.insert(User(id=1, name="Taro"))
+    # ここで例外が発生するとロールバックされます
+```
+:::
+
+---
