@@ -51,7 +51,7 @@ if __name__ == "__main__":
 
 ## 大きな結果を読み取る
 
-1.3.0rc1（未リリース）の `stream_query()` と `stream_select()` は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
+1.3.0rc1（リリース候補）の `stream_query()` と `stream_select()` は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
 
 ```python
 async with db.stream_query(User, page_size=128) as rows:

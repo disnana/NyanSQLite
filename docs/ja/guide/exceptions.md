@@ -17,7 +17,7 @@ NyanSQLite が公開する例外は次のとおりです。
 
 モデルの入力・更新値の検証には Pydantic の `ValidationError` が使われます。SQLite 自体のエラーは APSW または `sqlite3` の例外として届き、`NyanSQLiteError` には包まれません。
 
-1.3.0rc1（未リリース）では、以下のように例外の基底クラスをパッケージから直接読み込めます。1.2.1 でも動くコードには `from nyansqlite.exceptions import NyanSQLiteError` を使います。
+1.3.0rc1（リリース候補）では、以下のように例外の基底クラスをパッケージから直接読み込めます。1.2.1 でも動くコードには `from nyansqlite.exceptions import NyanSQLiteError` を使います。
 
 ```python
 from pydantic import ValidationError

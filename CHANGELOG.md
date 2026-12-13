@@ -1,6 +1,8 @@
 # CHANGELOG
 
-## [1.3.0rc1] - Unreleased
+## [1.3.0rc1] - 2026-12-13
+
+Install this [release candidate](https://pypi.org/project/nyansqlite/1.3.0rc1/) with `python -m pip install "nyansqlite==1.3.0rc1"` in a separate environment. Use `python -m pip install nyansqlite` in a fresh environment for the stable version.
 
 This release candidate adds streaming reads to both clients. Existing `query()` and `select()` calls still return lists. Upgrading from 1.2.1 with the same models requires no data conversion.
 
@@ -199,9 +201,11 @@ Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[a
 
 # 更新履歴
 
-## [1.3.0rc1] - 未リリース
+## [1.3.0rc1] - 2026-12-13
 
-同期・非同期で大量の行を順に処理できるリリース候補です。既存の `query()` と `select()` は引き続きリストを返します。1.2.1 と同じモデルを使う場合、更新に伴うデータ変換は不要です。
+[リリース候補](https://pypi.org/project/nyansqlite/1.3.0rc1/) は専用の仮想環境で `python -m pip install "nyansqlite==1.3.0rc1"` と指定します。安定版は新しい環境で `python -m pip install nyansqlite` を実行してください。
+
+同期・非同期で大量の行を順に処理できるようになりました。既存の `query()` と `select()` は引き続きリストを返します。1.2.1 と同じモデルを使う場合、更新に伴うデータ変換は不要です。
 
 ### 新機能とオプション
 

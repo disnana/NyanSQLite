@@ -10,11 +10,13 @@ A step-by-step guide to learning NyanSQLite, from basics to advanced usage.
 
 ## Installation
 
+To install the stable version in a fresh virtual environment, run the following command.
+
 ```bash
 python -m pip install nyansqlite
 ```
 
-Run the examples in order. They use in-memory databases so you can repeat the tutorial. The optional streaming example needs the unpublished 1.3.0rc1. In a virtual environment, run `python -m pip install -e .` at the root of this checkout to try it.
+Run the examples in order. They use in-memory databases so you can repeat the tutorial. For the optional streaming example, install the release candidate in a separate virtual environment with `python -m pip install "nyansqlite==1.3.0rc1"`.
 
 ## Lesson 1: Your First Database
 

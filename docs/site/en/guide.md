@@ -50,13 +50,21 @@ Traditional database solutions require learning SQL, managing connections, and h
 
 ## Installation
 
+To install the stable version in a fresh virtual environment, run the following command.
+
 ```bash
-pip install nyansqlite
+python -m pip install nyansqlite
 ```
 
 Use Python 3.9 or later. The standard install includes `apsw>=3.40.0.0` and `pydantic>2.0.0`.
 
-**1.3.0rc1 is unpublished.** To try this release candidate, activate a dedicated virtual environment and run `python -m pip install -e .` at the root of its source checkout. Existing 1.2.1 models require no data conversion. Try `register()` on a copy of your existing database to check the schema. If your application imports `orjson`, declare it directly.
+To try the **1.3.0rc1 release candidate (2026-12-13)**, pin its version in a separate virtual environment.
+
+```bash
+python -m pip install "nyansqlite==1.3.0rc1"
+```
+
+Existing 1.2.1 models require no data conversion. Try `register()` on a copy of your existing database to check the schema. If your application imports `orjson`, declare it directly.
 
 ---
 
@@ -108,7 +116,7 @@ For more detailed information, please refer to the following guides:
 - **[Tutorial](./tutorial)**: Extended examples including multiple tables and advanced features.
 - **[Validation](./validation)**: Schema validation and data handling with Pydantic.
 - **[Async Support](./async)**: Using NyanSQLite in asynchronous environments.
-- **[Streaming Reads](./streaming)** — Iterate over models or selected fields in 1.3.0rc1 (unreleased).
+- **[Streaming Reads](./streaming)** — Iterate over models or selected fields in 1.3.0rc1 (release candidate).
 - **[Transactions](./transactions)**: Ensuring data integrity and optimizing bulk writes.
 - **[Error Handling](./error_handling)**: Handling exceptions and troubleshooting.
 - **[Best Practices](./best_practices)**: Recommended patterns for production use.

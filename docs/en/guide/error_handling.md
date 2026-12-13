@@ -32,7 +32,7 @@ See the [exception reference](exceptions.md) for the available classes.
 
 ## When a column disappears after registration
 
-**1.3.0rc1 (unreleased)** qualifies column references in generated SQL. Suppose another connection renames `title` to `subject` after registration. With SQLite’s double-quoted string compatibility (DQS), `SELECT "title" FROM "article"` could return the literal string `"title"` for every row. The qualified reference in `SELECT "article"."title" FROM "article"` fails if the column is missing.
+**1.3.0rc1 (release candidate)** qualifies column references in generated SQL. Suppose another connection renames `title` to `subject` after registration. With SQLite’s double-quoted string compatibility (DQS), `SELECT "title" FROM "article"` could return the literal string `"title"` for every row. The qualified reference in `SELECT "article"."title" FROM "article"` fails if the column is missing.
 
 - This covers full model reads with `query()`, `get()`, `search()` and `stream_query()`, requested columns in `select()` and `stream_select()`, filters and ordering. Update and delete predicates also resolve actual columns. SQL passed to `execute_raw()` and connection DQS settings remain unchanged.
 - Missing references raise `apsw.SQLError` or `sqlite3.OperationalError`. A snapshot that still sees the old schema may defer the failure until the next read after the block exits. A mismatched primary key definition at the start of a stream raises `SchemaMismatchError`.

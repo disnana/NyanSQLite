@@ -62,7 +62,7 @@ Djangoライクなフィルタリングを使用してデータを検索し、�
 db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc1（未リリース）** で追加。`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
+**1.3.0rc1（リリース候補）** で追加。`with` で開くと、`query()` と同じフィルタで絞り込んだ検証済みモデルを反復できます。`NyanSQLiteAIO` は `async with` と `async for` を使います。反復はブロックを開いたスレッドまたはタスク内で行ってください。
 
 - 単一の整数主キーを持つ登録済みモデルが対象です。昇順が既定で、`desc=True` で降順になります。`order_by` と `offset` は使えません。
 - `page_size` は1〜1,024の整数、`limit` は全体の上限（0以上の整数または `None`）です。どちらにも `bool` は使えません。`desc` は `bool` です。
@@ -76,7 +76,7 @@ db.stream_query(model, *filters, page_size=128, desc=False, limit=None, **kwargs
 db.stream_select(model, fields, *filters, page_size=128, desc=False, limit=None, **kwargs)
 ```
 
-**1.3.0rc1（未リリース）** で追加。`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
+**1.3.0rc1（リリース候補）** で追加。`stream_query()` と同じ読み取り条件とブロックの使い方で、`select()` と同様に復号した辞書を1件ずつ返します。モデル全体の検証は行いません。主キーを内部で読み、指定した列だけを返します。
 
 `fields` は重複のない空でない `list[str]` です。形式が不正な場合は `QueryValidationError`、未知の列は `FieldNotFoundError` になります。[同期・非同期の例](../guide/streaming.md)
 

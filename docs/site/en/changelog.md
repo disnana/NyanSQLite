@@ -4,7 +4,9 @@ outline: [2, 3]
 
 # CHANGELOG
 
-## [1.3.0rc1] - Unreleased
+## [1.3.0rc1] - 2026-12-13
+
+Install this [release candidate](https://pypi.org/project/nyansqlite/1.3.0rc1/) with `python -m pip install "nyansqlite==1.3.0rc1"` in a separate environment. Use `python -m pip install nyansqlite` in a fresh environment for the stable version.
 
 This release candidate adds streaming reads to both clients. Existing `query()` and `select()` calls still return lists. Upgrading from 1.2.1 with the same models requires no data conversion.
 

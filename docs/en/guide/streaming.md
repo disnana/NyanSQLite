@@ -1,6 +1,6 @@
 # Read large result sets from one snapshot
 
-**1.3.0rc1 (unreleased)** adds `stream_query()` for validated models and `stream_select()` for dictionaries of selected fields. Both yield one row at a time in integer primary key order without keeping a list of every match. To try this release candidate, check out its source and run `python -m pip install -e .` from the repository root in a virtual environment.
+**1.3.0rc1 (release candidate, 2026-12-13)** adds `stream_query()` for validated models and `stream_select()` for dictionaries of selected fields. Both yield one row at a time in integer primary key order without keeping a list of every match. Install this version in a dedicated virtual environment with `python -m pip install "nyansqlite==1.3.0rc1"`.
 
 | Task | Method | What to expect |
 | --- | --- | --- |

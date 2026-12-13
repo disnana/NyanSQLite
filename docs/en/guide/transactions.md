@@ -91,7 +91,7 @@ with NyanSQLite(":memory:") as db:
 
 ## Transactions during a scan
 
-In 1.3.0rc1 (unreleased), [`stream_query()` and `stream_select()`](streaming.md) hold an `atomic()` block across pages. Pages share a transaction. After `break`, leave the streaming block promptly before reusing the connection. If there is an enclosing `atomic()` block, its snapshot stays open until that transaction ends. Watch WAL growth during long reads.
+In 1.3.0rc1 (release candidate), [`stream_query()` and `stream_select()`](streaming.md) hold an `atomic()` block across pages. Pages share a transaction. After `break`, leave the streaming block promptly before reusing the connection. If there is an enclosing `atomic()` block, its snapshot stays open until that transaction ends. Watch WAL growth during long reads.
 
 ## Choose a transaction size
 

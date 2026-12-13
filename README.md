@@ -28,7 +28,9 @@ NyanSQLiteは、Pydanticモデルをそのままデータベーススキーマ�
 | **複雑な型を透過的に処理** | dict や list を JSON で保存、自動で Python オブジェクトに戻す |
 | **パフォーマンス最適化** | WAL モード、バッチ処理による高速化 |
 
-### 1.3.0rc1 の変更点（1.2.1 比、未公開）
+### 1.3.0rc1 の変更点（リリース候補、2026-12-13）
+
+安定版 1.2.1 からの変更点をまとめました。
 
 | 目的・変更 | API・オプション | 選び方・移行時の注意 |
 | --- | --- | --- |
@@ -43,16 +45,16 @@ NyanSQLiteは、Pydanticモデルをそのままデータベーススキーマ�
 
 ### 📦 インストール
 
-Python 3.9 以上で利用できます。通常のインストールで `apsw>=3.40.0.0` と `pydantic>2.0.0` が入ります。
+Python 3.9 以上で利用できます。新しい仮想環境で安定版をインストールすると `apsw>=3.40.0.0` と `pydantic>2.0.0` が入ります。
 
 ```bash
 python -m pip install nyansqlite
 ```
 
-未公開の RC を試すには、仮想環境を有効にしてこのソースのルートで次のコマンドを実行します。
+[リリース候補 1.3.0rc1](https://pypi.org/project/nyansqlite/1.3.0rc1/) を試す場合は、別の仮想環境で次のようにバージョンを指定します。
 
 ```bash
-python -m pip install -e .
+python -m pip install "nyansqlite==1.3.0rc1"
 python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc1
 ```
 
@@ -412,7 +414,7 @@ NyanSQLite is a type-safe, high-performance SQLite wrapper that transforms Pydan
 | **Complex Types** | Transparent handling of dict, list, and custom types |
 | **Performance Optimized** | WAL mode, batch inserts, parameterized queries |
 
-### Changes since 1.2.1 in 1.3.0rc1 (unreleased)
+### Changes since 1.2.1 in 1.3.0rc1 (release candidate, 2026-12-13)
 
 | Task or change | API or option | What to choose or check |
 | --- | --- | --- |
@@ -427,16 +429,16 @@ Both streams require a single integer primary key. Use `query()` or `select()` f
 
 ### 📦 Installation
 
-Use Python 3.9 or later. The standard install includes `apsw>=3.40.0.0` and `pydantic>2.0.0`.
+Use Python 3.9 or later. In a fresh virtual environment, the following command installs the stable version with `apsw>=3.40.0.0` and `pydantic>2.0.0`.
 
 ```bash
 python -m pip install nyansqlite
 ```
 
-To try the unpublished release candidate, activate a virtual environment and run these commands at the root of this checkout.
+To try the [1.3.0rc1 release candidate](https://pypi.org/project/nyansqlite/1.3.0rc1/), pin its version in a separate virtual environment.
 
 ```bash
-python -m pip install -e .
+python -m pip install "nyansqlite==1.3.0rc1"
 python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc1
 ```
 

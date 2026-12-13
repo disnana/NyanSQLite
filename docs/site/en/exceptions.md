@@ -17,7 +17,7 @@ NyanSQLite exports these exception classes:
 
 Invalid model input or update values raise Pydantic's `ValidationError`. SQLite failures retain APSW or `sqlite3` exception types; they are not wrapped in `NyanSQLiteError`.
 
-In 1.3.0rc1 (unreleased), import the base exception directly from the package as shown below. To support 1.2.1 as well, use `from nyansqlite.exceptions import NyanSQLiteError`.
+In 1.3.0rc1 (release candidate), import the base exception directly from the package as shown below. To support 1.2.1 as well, use `from nyansqlite.exceptions import NyanSQLiteError`.
 
 ```python
 from pydantic import ValidationError
