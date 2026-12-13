@@ -155,6 +155,31 @@ def test_stream_rejects_changed_or_non_integer_key(backend, ddl):
         assert not db._conn.in_transaction()
 
 
+async def test_descending_page_boundary_does_not_hide_null_keys(backend, tmp_path):
+    path = str(tmp_path / "nullable-key.db")
+    with NyanSQLite(path) as db:
+        # SQLite's inline PRIMARY KEY DESC is a unique index, not a rowid alias.
+        db.execute_raw("CREATE TABLE entry (title TEXT NOT NULL, id INTEGER PRIMARY KEY DESC, data TEXT NOT NULL)")
+        db.execute_raw("INSERT INTO entry VALUES ('a', 1, '[1]'), ('b', NULL, '[]')")
+        db.register(Entry)
+        with pytest.raises(SchemaMismatchError), db.stream_query(Entry, desc=True, page_size=1) as rows:
+            assert next(rows).id == 1
+            next(rows)
+        assert not db._conn.in_transaction()
+        for options in ({"limit": 1}, {"id__is_null": False}, {"title": "a"}):
+            with db.stream_query(Entry, desc=True, page_size=1, **options) as rows:
+                assert list(rows) == entries(1)
+
+    async with NyanSQLiteAIO(path) as db:
+        await db.register(Entry)
+        with pytest.raises(SchemaMismatchError):
+            async with db.stream_select(Entry, ["title"], desc=True, page_size=1) as rows:
+                assert await rows.__anext__() == {"title": "a"}
+                await rows.__anext__()
+        assert not db._conn.in_transaction()
+        assert await db.count(Entry) == 2
+
+
 def test_stream_is_lazy_bounded_and_closed_on_break(backend, monkeypatch):
     with NyanSQLite() as db:
         db.register(Entry)

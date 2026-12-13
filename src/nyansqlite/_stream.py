@@ -83,7 +83,8 @@ def page_reader(
     direction, comparison = ("DESC", "<") if desc else ("ASC", ">")
     order = f" ORDER BY {key} {direction} LIMIT ?"
     first_sql = select + order
-    next_sql = f"{select} {'AND' if where else 'WHERE'} {key} {comparison} ?{order}"
+    conjunction = "AND" if where else "WHERE"
+    next_sql = f"{select} {conjunction} {key} {comparison} ?{order}"
     after = None
 
     def read() -> list[M]:
@@ -97,6 +98,13 @@ def page_reader(
         else:
             columns, rows = connection.execute_rows(next_sql, (*params, after, width))
         if len(rows) < width:
+            # An inline INTEGER PRIMARY KEY DESC can contain NULLs. They sort
+            # last in descending order but never satisfy "key < ?". Probe only
+            # when a continuation runs out, preserving filters and total limit.
+            if desc and after is not None:
+                null_sql = f"SELECT 1 FROM {table} {where} {conjunction} {key} IS NULL LIMIT 1"  # nosec B608
+                if connection.execute(null_sql, params):
+                    raise SchemaMismatchError(f"Streaming expected integer values for {key}")
             remaining = 0
         elif remaining is not None:
             remaining -= len(rows)
