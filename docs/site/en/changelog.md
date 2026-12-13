@@ -19,6 +19,11 @@ outline: [2, 3]
 - Disambiguated `search()` when an ordinary column shares a name with an FTS5 hidden column.
 - Finish reading before changing the schema. A reference to a missing ordinary column now surfaces a backend error. Call `register()` to check the entire table against the model. `execute_raw()` and the connection’s DQS settings are unchanged.
 
+### Security and optional dependencies
+
+- Removed `orjson` from the direct dependencies of `[speed]`, `[dev]` and `[all]` after OSV reported security advisories for `orjson` 3.13.0 (`PYSEC-2026-4403` through `PYSEC-2026-4406`). All three extras remain available. NyanSQLite does not use `orjson` internally.
+- If your application imports `orjson`, declare it directly in your project. Check the advisories for fixes and manage the version and updates in your application’s dependency files.
+
 [Streaming guide](./streaming) · [Handling schema changes](./error_handling)
 
 ---

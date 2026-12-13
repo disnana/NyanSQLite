@@ -15,6 +15,11 @@
 - Disambiguated `search()` when an ordinary column shares a name with an FTS5 hidden column.
 - Finish reading before changing the schema. A reference to a missing ordinary column now surfaces a backend error. Call `register()` to check the entire table against the model. `execute_raw()` and the connection’s DQS settings are unchanged.
 
+### Security and optional dependencies
+
+- Removed `orjson` from the direct dependencies of `[speed]`, `[dev]` and `[all]` after OSV reported security advisories for `orjson` 3.13.0 (`PYSEC-2026-4403` through `PYSEC-2026-4406`). All three extras remain available. NyanSQLite does not use `orjson` internally.
+- If your application imports `orjson`, declare it directly in your project. Check the advisories for fixes and manage the version and updates in your application’s dependency files.
+
 [Streaming guide](docs/en/guide/streaming.md) · [Handling schema changes](docs/en/guide/error_handling.md)
 
 ---
@@ -198,6 +203,11 @@
 - モデルに `rowid`、`oid`、`_rowid_` という実列がある場合はアクセス前に確認し、消えていれば暗黙の行 ID を読み込まずに `SchemaMismatchError` を送出します。
 - `search()` で通常列と FTS5 の隠し列が同名の場合にも検索対象を区別します。
 - 読み取りブロックを抜けてからスキーマを変更してください。存在しない通常列の参照はバックエンドの例外になります。モデルと実テーブル全体の照合には `register()` を使います。`execute_raw()` と接続の DQS 設定は変更しません。
+
+### セキュリティと追加依存
+
+- OSV で `orjson` 3.13.0 に関するセキュリティ情報（`PYSEC-2026-4403` 〜 `PYSEC-2026-4406`）が報告されたため、NyanSQLite 本体が使用していない `orjson` を `[speed]`、`[dev]`、`[all]` の直接依存から外しました。3つの追加オプションは従来の名前で利用できます。
+- アプリケーションで `orjson` を直接使う場合は、アプリケーション側の依存関係に明示してください。各セキュリティ情報の修正状況を確認し、利用するバージョンと更新をアプリケーション側で管理してください。
 
 [ストリーミングの使い方](docs/ja/guide/streaming.md) · [スキーマ変更時の対処](docs/ja/guide/error_handling.md)
 
