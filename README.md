@@ -28,13 +28,20 @@ NyanSQLiteは、Pydanticモデルをそのままデータベーススキーマ�
 | **複雑な型を透過的に処理** | dict や list を JSON で保存、自動で Python オブジェクトに戻す |
 | **パフォーマンス最適化** | WAL モード、バッチ処理による高速化 |
 
-### 1.3.0rc1 の変更点（リリース候補、2026-12-13）
+### 1.3.0rc2 の変更点（リリース候補、2026-12-13）
 
 安定版 1.2.1 からの変更点をまとめました。
 
 | 目的・変更 | API・オプション | 選び方・移行時の注意 |
 | --- | --- | --- |
-| 全項目の検証・集計 | [`stream_query()`](docs/ja/guide/streaming.md) | Pydantic モデルを1件ずつ受け取る。 |
+| 型付きの一覧 | [`select_as(Model, Result)`](docs/ja/guide/read_options.md) | 必要な列を読み、返却モデルを検証。別名・既定値に対応。 |
+| 合計・最小・最大・件数 | `aggregate(Model, "price", functions=("sum", "count"))` | 数値1列を SQL で集計。NULL を除外。行数は `count()`。 |
+| ID 順の明細 | `get_many(Model, keys, chunk_size=900)` | 入力順で重複も保持。欠損は `None`、`require_all=True` で `KeyError`。 |
+| 一覧の次のページ | `page_after(Model, order_by=("at_us", "id"), limit=50)` | 末尾は整数主キー。次の位置を `after` へ渡す。ページごとに更新が見える場合がある。 |
+| 予約名の列で絞る | `stream_query(Model, {"page_size": 1}, page_size=128)` | 条件を位置引数の辞書で渡し、ページ幅と区別する。 |
+| 移行と登録 | [`plan_migration()`、`register()`](docs/ja/guide/error_handling.md) | 同名の別索引や所有を確認できない全文検索用テーブルがあれば停止。 |
+| 型と更新 | [`Optional` 内の注釈、`update()`](docs/ja/guide/validation.md) | 既存 DB の列型と一意性を確認。検証で変換した指定列の値を保存。 |
+| 全項目の検証 | [`stream_query()`](docs/ja/guide/streaming.md) | Pydantic モデルを1件ずつ受け取る。 |
 | 指定列の出力 | [`stream_select()`](docs/ja/guide/streaming.md) | `fields` の列だけを辞書で取得。モデル全体の検証は省く。 |
 | 共通の読み取り設定 | `page_size=128`、`desc=False`、`limit=None` | 1〜1,024行ずつ整数主キー順に取得。`desc=True` で降順、`limit` で総件数を指定。 |
 | 列名の取り違えを防止 | [生成 SQL と FTS5](docs/ja/guide/error_handling.md) | 欠落列の参照は例外。辞書のキーや同名の検索列も区別。 |
@@ -51,11 +58,11 @@ Python 3.9 以上で利用できます。新しい仮想環境で安定版をイ
 python -m pip install nyansqlite
 ```
 
-[リリース候補 1.3.0rc1](https://pypi.org/project/nyansqlite/1.3.0rc1/) を試す場合は、別の仮想環境で次のようにバージョンを指定します。
+リリース候補 **1.3.0rc2** は別の仮想環境で試してください。公開前は RC2 のソース直下で `python -m pip install .` を実行します。PyPI 公開後は次の指定が使えます。
 
 ```bash
-python -m pip install "nyansqlite==1.3.0rc1"
-python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc1
+python -m pip install "nyansqlite==1.3.0rc2"
+python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc2
 ```
 
 ### ⚡ 5分クイックスタート
@@ -95,9 +102,28 @@ for hit in results:
 db.close()
 ```
 
+### 型付きの記事一覧と集計
+
+RC2 では上の例の `db.close()` の直前に追加できます。タイトルだけを検証するため、本文の読み込みを省けます。
+
+```python
+class Card(BaseModel):
+    id: int
+    title: str
+
+cards = db.select_as(Article, Card, where={"author": "neko"}, order_by="id")
+stats = db.aggregate(Article, "views", functions=("sum",))
+items = db.get_many(Article, [1, 9, 1])
+page, cursor = db.page_after(Article, order_by=("views", "id"), desc=True, limit=20)
+assert cards[0].title == "SQLite 入門" and stats["sum"] == 0
+assert items[1] is None and items[0] is items[2]
+```
+
+[一括取得の欠損、集計の NULL、次ページと非同期の実行例](docs/ja/guide/read_options.md)
+
 ### 大量の行を読み取る
 
-1.3.0rc1 で上の例の `db.close()` の直前に追加してください。1回の走査では全ページが同じスナップショットを共有します。
+1.3.0rc2 で上の例の `db.close()` の直前に追加してください。1回の走査では全ページが同じスナップショットを共有します。
 
 ```python
 with db.stream_query(Article, author="neko", page_size=128) as rows:
@@ -362,7 +388,9 @@ with NyanSQLite(":memory:") as db:
 
 列の削除や型変更には、計画と復元手順を確認してから明示的に `allow_destructive=True` を指定します。各移行のスキーマ変更は一つのトランザクションで実行され、失敗すると元に戻ります。
 
-**1.3.0rc1 への移行**　別接続の列変更で参照列が消えた場合、生成 SQL が列名を文字列として読み込む誤動作を防ぎます。SQLite の二重引用符付き文字列互換機能（DQS）が有効でも、欠落した通常列はバックエンドの例外、暗黙の行 ID と同じ名前の実列が消えた場合は `SchemaMismatchError` になります。走査を終えてモデルと実テーブルを照合し、新しい接続で再登録してください。[変更時の対処](docs/ja/guide/error_handling.md)
+**1.2.1 や RC1 から更新する場合**　既存 DB のコピーを使い、`plan.blocked`、`plan.has_destructive` と実際の表・主キー集合・値・索引を確認します。特に `Optional[UniqueIndexed[int]]` などの旧列が TEXT なら、同じモデルでも移行が必要な場合があります。旧版での移行による欠損や上書きは、更新だけでは復元されません。[移行前の点検](docs/ja/guide/error_handling.md)
+
+**列の変更**　別接続の列変更で参照列が消えた場合、生成 SQL が列名を文字列として読み込む誤動作を防ぎます。SQLite の二重引用符付き文字列互換機能（DQS）が有効でも、欠落した通常列はバックエンドの例外、暗黙の行 ID と同じ名前の実列が消えた場合は `SchemaMismatchError` になります。走査を終えてモデルと実テーブルを照合し、新しい接続で再登録してください。[変更時の対処](docs/ja/guide/error_handling.md)
 
 ### 🧹 メンテナンス
 
@@ -414,11 +442,18 @@ NyanSQLite is a type-safe, high-performance SQLite wrapper that transforms Pydan
 | **Complex Types** | Transparent handling of dict, list, and custom types |
 | **Performance Optimized** | WAL mode, batch inserts, parameterized queries |
 
-### Changes since 1.2.1 in 1.3.0rc1 (release candidate, 2026-12-13)
+### Changes since 1.2.1 in 1.3.0rc2 (release candidate, 2026-12-13)
 
 | Task or change | API or option | What to choose or check |
 | --- | --- | --- |
-| Validate and aggregate records | [`stream_query()`](docs/en/guide/streaming.md) | Iterate over validated Pydantic models. |
+| Validate a summary | [`select_as(Model, Result)`](docs/en/guide/read_options.md) | Read only the needed columns and validate the result model, including aliases and defaults. |
+| Compute totals, extrema and counts | `aggregate(Model, "price", functions=("sum", "count"))` | Aggregate one numeric column in SQL. NULL is ignored. Use `count()` for the row count. |
+| Fetch details in input order | `get_many(Model, keys, chunk_size=900)` | Retain duplicates. Missing keys yield `None` or raise `KeyError` with `require_all=True`. |
+| Request the next page | `page_after(Model, order_by=("at_us", "id"), limit=50)` | End with an integer primary key. Pass the next position as `after`. Updates can be visible between calls. |
+| Filter on a reserved name | `stream_query(Model, {"page_size": 1}, page_size=128)` | Use a positional mapping to separate filters from paging options. |
+| Migrate and register | [`plan_migration()` and `register()`](docs/en/guide/error_handling.md) | Stop on conflicting index definitions and unverified full-text table ownership. |
+| Check types and updates | [Nested annotations and `update()`](docs/en/guide/validation.md) | Verify existing column types and uniqueness. Updates persist the validated values of the requested fields. |
+| Validate complete records | [`stream_query()`](docs/en/guide/streaming.md) | Iterate over validated Pydantic models. |
 | Export selected columns | [`stream_select()`](docs/en/guide/streaming.md) | Get dictionaries containing only `fields`, skipping whole-model validation. |
 | Configure either stream | `page_size=128`, `desc=False`, `limit=None` | Fetch 1–1,024 rows per page in integer key order. Use `desc=True` to reverse and `limit` to cap the total. |
 | Avoid column mix-ups | [Generated SQL and FTS5](docs/en/guide/error_handling.md) | Missing column references now fail. Dictionary keys and same-named search columns stay distinct. |
@@ -435,11 +470,11 @@ Use Python 3.9 or later. In a fresh virtual environment, the following command i
 python -m pip install nyansqlite
 ```
 
-To try the [1.3.0rc1 release candidate](https://pypi.org/project/nyansqlite/1.3.0rc1/), pin its version in a separate virtual environment.
+Try the **1.3.0rc2 release candidate** in a separate environment. Before publication, run `python -m pip install .` from the RC2 source directory. Use the following version pin once available on PyPI.
 
 ```bash
-python -m pip install "nyansqlite==1.3.0rc1"
-python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc1
+python -m pip install "nyansqlite==1.3.0rc2"
+python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc2
 ```
 
 ### ⚡ Quick Start
@@ -469,9 +504,28 @@ results = db.search(Post, "SQLite")
 db.close()
 ```
 
+### Typed cards and aggregates
+
+With RC2, add this before `db.close()` in the quick start. The result model validates only the fields used by a card.
+
+```python
+class Card(BaseModel):
+    id: int
+    title: str
+
+cards = db.select_as(Post, Card, where={"author": "neko"}, order_by="id")
+stats = db.aggregate(Post, "views", functions=("sum",))
+items = db.get_many(Post, [1, 9, 1])
+page, cursor = db.page_after(Post, order_by=("views", "id"), desc=True, limit=20)
+assert cards[0].title == "Hello SQLite" and stats["sum"] == 0
+assert items[1] is None and items[0] is items[2]
+```
+
+[Missing keys, NULL aggregates, pagination and async examples](docs/en/guide/read_options.md)
+
 ### Stream large result sets
 
-In 1.3.0rc1, insert these calls before `db.close()` in the quick start. Each stream reads one snapshot.
+In 1.3.0rc2, insert these calls before `db.close()` in the quick start. Each stream reads one snapshot.
 
 ```python
 with db.stream_query(Post, author="neko", page_size=128) as rows:
@@ -502,6 +556,10 @@ Leave the block promptly to release the read. With `NyanSQLiteAIO`, use `async w
 - `count(model, **kwargs)` – COUNT rows matching condition
 - `exists(model, **kwargs)` – Check if any row matches
 - `select(model, fields, **kwargs)` – Fetch specific columns as dicts
+- `select_as(model, result_model, ...)` – Validate a typed summary
+- `aggregate(model, field, ...)` – Compute numeric statistics
+- `get_many(model, keys, ...)` – Fetch models in primary key input order
+- `page_after(model, order_by=..., ...)` – Continue from a tuple of stored values
 - `vacuum()` – Optimize database file
 - `close()` – Close connection
 
@@ -632,7 +690,9 @@ Set `__nyan_renames__ = {"new": "old"}` on the model for renamed columns. Use `f
 
 Review the plan and verify your backup before opting into column drops or type changes with `allow_destructive=True`. Each migration applies schema changes in a single transaction and rolls back on failure.
 
-**Upgrading to 1.3.0rc1**  If another connection drops or renames a referenced ordinary column, generated SQL now surfaces a backend error even when SQLite accepts double-quoted string literals (DQS). Missing explicit row ID aliases raise `SchemaMismatchError`. Finish active reads, check the model against the table and register on a fresh connection. See [handling schema changes](docs/en/guide/error_handling.md).
+**Upgrading from 1.2.1 or RC1**  Try a copy first. Review `plan.blocked` and `plan.has_destructive`, then compare actual tables, primary keys, values and indexes. Older columns such as `Optional[UniqueIndexed[int]]` may use TEXT and need migration even if you keep the same model. Upgrading cannot recover rows or values already lost during an earlier migration. See the [preflight checklist](docs/en/guide/error_handling.md).
+
+**Column changes**  If another connection drops or renames a referenced ordinary column, generated SQL now surfaces a backend error even when SQLite accepts double-quoted string literals (DQS). Missing explicit row ID aliases raise `SchemaMismatchError`. Finish active reads, check the model against the table and register on a fresh connection. See [handling schema changes](docs/en/guide/error_handling.md).
 
 ### 🔗 Resources
 

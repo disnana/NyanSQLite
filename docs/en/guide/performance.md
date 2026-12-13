@@ -1,5 +1,11 @@
 # Measuring NyanSQLite reads and writes
 
+## Compare execution paths in RC2
+
+Using the [invoice example](read_options.md), compare totals for the same shop and exclude NULL amounts consistently. For an empty input SQLite returns `None` for `sum`, while Python returns 0 for `sum([])`. Choose a common rule before comparing results. A plain `select()`, a typed `select_as()` and a SQL `aggregate()` have different validation costs.
+
+For `get_many()`, vary the fraction of repeated and missing keys. For `page_after()`, vary the number of tied timestamps and the starting position. Check the order and count before and after adding an index and record first-page and subsequent-page times separately.
+
 ## Fetch only what you need
 
 - Use `db.exists(Article, author="neko")` for a yes/no check or `db.count(Article, author="neko")` for the number of matches.
@@ -8,7 +14,7 @@
 
 ## Choose a page size and snapshot lifetime
 
-In 1.3.0rc1 (release candidate), [`stream_query()` and `stream_select()`](streaming.md) read a table with a single integer primary key from one snapshot. They suit exports and aggregations where the consumer releases processed rows. For an interactive list, independent page requests free the connection while the user decides what to view next.
+In 1.3.0rc2 (release candidate), [`stream_query()` and `stream_select()`](streaming.md) read a table with a single integer primary key from one snapshot. They suit exports and aggregations where the consumer releases processed rows. For an interactive list, independent page requests free the connection while the user decides what to view next.
 
 The following example assumes a registered `Article` model with `id: int` as its primary key. Request the next page after processing the first.
 

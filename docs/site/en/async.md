@@ -49,9 +49,15 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+## Reads and cancellation
+
+Await the RC2 methods [`select_as()`, `aggregate()`, `get_many()` and `page_after()`](./read_options) directly. Inside `atomic()`, keep these awaits on the owning task. A child task created by `gather()` that needs the same connection can end up waiting for its parent while the parent waits for the child.
+
+`select()` copies the field list before its first wait once the coroutine starts executing. Creating a coroutine alone does not copy the list. A cancelled `register()` may already have finished in the worker. RC2 reflects that result in the registry. Check the enclosing transaction outcome, `db.registered_models()` and the table before retrying.
+
 ## Reading large results
 
-In 1.3.0rc1 (release candidate), use `async with` for `stream_query()` and `stream_select()`. Existing `await db.query(...)` calls still return lists. Run this inside the `async with NyanSQLiteAIO(...) as db:` block above.
+In 1.3.0rc2 (release candidate), use `async with` for `stream_query()` and `stream_select()`. Existing `await db.query(...)` calls still return lists. Run this inside the `async with NyanSQLiteAIO(...) as db:` block above.
 
 ```python
 async with db.stream_query(User, page_size=128) as rows:
@@ -70,6 +76,10 @@ It provides almost the same API as `NyanSQLite` (synchronous version) but as asy
 - `await db.query(model, ...)`
 - `await db.get(model, ...)`
 - `await db.select(model, fields, ...)`
+- `await db.select_as(model, result_model, ...)` (RC2)
+- `await db.aggregate(model, field, ...)` (RC2)
+- `await db.get_many(model, keys, ...)` (RC2)
+- `await db.page_after(model, order_by=...)` (RC2)
 - `await db.search(model, query, ...)`
 - `await db.update(model, where, ...)`
 - `await db.delete(model, ...)`

@@ -11,8 +11,11 @@ import nyansqlite
 METHOD_GROUPS = {
     "Core Methods": ["register", "close", "backend", "registered_models"],
     "CRUD Operations": ["insert", "insert_many", "update", "delete"],
-    "Query & Search": ["get", "query", "stream_query", "stream_select", "select", "search", "count", "exists"],
-    "Maintenance": ["rebuild_fts", "vacuum"],
+    "Query & Search": [
+        "get", "get_many", "query", "stream_query", "stream_select", "select", "select_as",
+        "page_after", "search", "aggregate", "count", "exists",
+    ],
+    "Maintenance": ["plan_migration", "migrate", "rebuild_fts", "vacuum"],
     "Raw SQL": ["execute_raw"],
 }
 
@@ -176,14 +179,9 @@ def format_docstring(doc, lang="ja", sig=None):
         parsed_args = {}
         last_arg = None
         for line in args_lines:
-            m = re.match(r"^\s*([\w_]+)\s*\(([\w_]+)\):(.*)$", line.strip())
-            if m:
-                p_name, p_type_hint, p_desc = m.groups()
-                parsed_args[p_name] = p_desc.strip()
-                last_arg = p_name
-                continue
-
-            m = re.match(r"^\s*([\w_]+):(.*)$", line.strip())
+            # Keep *filters, **kwargs and nested hints (Optional[list[str]])
+            # from being appended to the preceding parameter's description.
+            m = re.match(r"^\*{0,2}(\w+)\s*(?:\([^:]*\))?:(.*)$", line.strip())
             if m:
                 p_name, p_desc = m.groups()
                 parsed_args[p_name] = p_desc.strip()
@@ -196,17 +194,9 @@ def format_docstring(doc, lang="ja", sig=None):
             if p_name == "self":
                 continue
 
-            p_desc = parsed_args.get(p_name, "")
+            p_desc = parsed_args.get(p_name, "").replace("|", r"\|")
             p_type = get_type_name(p_param.annotation).replace("|", r"\|")
             p_type_text = f"`{p_type}`" if p_type != "Any" else ""
-
-            # If no description in docstring, try to find it (for ja/en mixed)
-            if not p_desc:
-                 # Try to search for the param name in args_lines even if the regex didn't catch it
-                 for line in args_lines:
-                     if p_name in line and ":" in line:
-                         p_desc = line.split(":", 1)[1].strip()
-                         break
 
             # If no description in docstring, we still list the argument if it has a type
             if p_desc or p_type_text:
@@ -372,8 +362,8 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
         md += f"## {group_title}\n\n"
 
         for name, method in methods_in_group:
-            if name in {"stream_query", "stream_select", "atomic"}:
-                # The decorated generators expose implementation return types.
+            if name in {"stream_query", "stream_select", "atomic", "select_as", "aggregate", "get_many", "page_after"}:
+                # Use localized public call forms for generators and structured reads.
                 md += f"### `{name}`\n\n{manual[name]}\n\n---\n\n"
                 continue
 
@@ -389,7 +379,7 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
             if name in manual:
                 # Many sync docstrings only have a Japanese description.
                 overview = manual[name].rsplit("```", 1)[-1].strip()
-                if name == "register":
+                if name in {"register", "plan_migration", "migrate", "update", "select"}:
                     doc = overview
                 elif not doc or doc.startswith(("####", ":::")):
                     doc = (overview + "\n\n" + doc).strip()

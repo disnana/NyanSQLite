@@ -1,6 +1,17 @@
 # NyanSQLite Best Practices
 
-A comprehensive guide for using NyanSQLite effectively in production environments.
+Choose the result shape, validation scope and snapshot lifetime before comparing performance.
+
+## Match the read to the work required
+
+| Task | First option | When to change |
+| --- | --- | --- |
+| Return a few columns to an API | Use `select()` for dictionaries. | Try RC2 `select_as()` for types and aliases. Use `query()` for whole-row constraints. |
+| Report an amount | Request just the functions needed in RC2 `aggregate()`. | Use `count()` to include pending rows. If validators adjust values, aggregate after model validation. |
+| Load related records | Use `query(..., id__in=ids)` for a filtered list. | RC2 `get_many()` preserves positions and misses. Duplicate keys share a model instance. |
+| Show recent history | Use RC2 `page_after()` with timestamp and integer key together. | For a consistent export, keep the entire read in a short snapshot. |
+
+See [sync and async examples and options](./read_options). Match production row counts, widths, indexes and duplicate rates. Measure end-to-end time and peak memory, including writes.
 
 ## Performance Optimization
 
@@ -65,7 +76,7 @@ next_page = (
 
 ### Choose the validation scope and snapshot lifetime
 
-For a consistent full scan, try [streaming reads](./streaming) in 1.3.0rc1 (release candidate). Choose `stream_query()` when you need whole-model validation or `stream_select()` when dictionaries let you skip large columns. For a small list view, `query()` or `select()` with a `limit` keeps the read short.
+For a consistent full scan, try [streaming reads](./streaming) in 1.3.0rc2 (release candidate). Choose `stream_query()` when you need whole-model validation or `stream_select()` when dictionaries let you skip large columns. For a small list view, `query()` or `select()` with a `limit` keeps the read short.
 
 ## Security
 
@@ -79,9 +90,9 @@ Define constraints with `Field` to validate input when creating Pydantic models.
 
 ## Operations and Maintenance
 
-### Regular `vacuum`
+### Reclaiming disk space with `vacuum`
 
-Frequent deletions can leave empty space (fragmentation) within the SQLite database file. Periodically run `db.vacuum()` to optimize the file and reduce its size.
+SQLite reuses freed space for subsequent writes. To shrink the file, check free pages and available temporary disk space, close transactions and schedule `db.vacuum()` during a maintenance window.
 
 ### Backups
 
@@ -113,4 +124,4 @@ with NyanSQLite("app.db") as db:
 2. ✅ Specify `Indexed` for fields that are searched frequently.
 3. ✅ Use `Searchable` (FTS5) for text-heavy searches.
 4. ✅ Always manage resources with a context manager.
-5. ✅ Periodically optimize the database with `vacuum`.
+5. ✅ Weigh disk savings against downtime before running `vacuum`.

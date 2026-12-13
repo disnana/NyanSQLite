@@ -17,7 +17,14 @@ NyanSQLite exports these exception classes:
 
 Invalid model input or update values raise Pydantic's `ValidationError`. SQLite failures retain APSW or `sqlite3` exception types; they are not wrapped in `NyanSQLiteError`.
 
-In 1.3.0rc1 (release candidate), import the base exception directly from the package as shown below. To support 1.2.1 as well, use `from nyansqlite.exceptions import NyanSQLiteError`.
+## Exceptions to distinguish in RC2
+
+- Among [read operations](read_options.md), a missing key with `get_many(require_all=True)` raises `KeyError`. Invalid result records in `select_as()` raise `pydantic.ValidationError`.
+- Unexpected storage types during `aggregate()` raise `SchemaMismatchError`. Integer sum overflow raises a SQLite backend exception.
+- Empty field lists in `select()`, duplicate stream filter keys and bulk updates needing different stored values per row raise `QueryValidationError`. An unknown operator on a known field in the existing `query()` raises `ValueError`.
+- If two classes such as `UserAuth` and `User_auth` map to the same table, choose names with distinct snake-case forms. There is no `__tablename__` override.
+
+In 1.3.0rc2 (release candidate), import the base exception directly from the package as shown below. To support 1.2.1 as well, use `from nyansqlite.exceptions import NyanSQLiteError`.
 
 ```python
 from pydantic import ValidationError

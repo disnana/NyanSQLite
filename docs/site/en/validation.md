@@ -49,6 +49,38 @@ except ValidationError as e:
     print(f"Update failed: {e}")
 ```
 
+### Which value is stored
+
+When an update requires whole-row validation, RC2 saves the converted values of the requested fields. The example converts a string to a boolean. Pass a boolean directly when your model rejects strings, for example under strict validation.
+
+```python
+from nyansqlite import NyanSQLite
+from pydantic import BaseModel, ConfigDict
+
+
+class Flag(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: int
+    active: bool
+
+
+with NyanSQLite() as flags:
+    flags.register(Flag)
+    flags.insert(Flag(id=1, active=True))
+    changed = flags.update(Flag, where={"id": 1}, active="false")
+    assert changed == 1
+    assert flags.get(Flag, id=1).active is False
+    assert flags.count(Flag, active=False) == 1
+```
+
+If validation would produce different stored values for different rows, a single update raises `QueryValidationError`. Update each row by primary key and group those calls in `atomic()` if they must commit together.
+
+### Nullable values and indexes
+
+RC2 recognizes markers inside `Optional[Indexed[int]]`, `Optional[UniqueIndexed[int]]` and `Optional[Searchable[str]]`. Accepting NULL with `Optional` does not make a Pydantic argument optional at construction. Supply a default such as `= None` to allow omission. Check column types and uniqueness when upgrading.
+
+Use [`select_as()`](./read_options) to validate just a result model.
+
 ## Validating Complex Types
 
 Lists and dictionaries use JSON storage. For a list of string enum values, inherit from `str` as shown below so the JSON array contains strings.
