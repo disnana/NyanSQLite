@@ -13,6 +13,7 @@ outline: [2, 3]
 - `NyanSQLiteAIO` accepts a slot limit (`max_pending_operations`) and a wait in seconds (`admission_timeout`). Admission is unlimited by default. With a limit, `0` seconds rejects immediately when full. Handle `AdmissionTimeoutError` before SQLite execution and inspect `get_admission_stats()` without `await`. Cancellation keeps a slot until in-flight SQLite work ends.
 - Inspect the main database with `get_storage_stats()` and check `MigrationPlan.requires_rebuild` for table or FTS rebuilds. File sizes and free space are estimates. Review blocked and destructive changes separately.
 - Documented [writer contention and retry boundaries](./transactions), [async admission limits](./async) and [index selection for per-tenant exports](./streaming).
+- Improved dark-mode contrast for documentation links, inline code, and navigation.
 
 **Upgrading from RC2.** Call `await db.close()` after leaving `atomic()` and streaming blocks. Calling it inside a block owned by the same task raises `RuntimeError`. Shutdown stops new admissions and waits for existing database operations, including queued calls with their original deadlines.
 
@@ -20,7 +21,7 @@ outline: [2, 3]
 
 ## [1.3.0rc2] - 2026-12-13
 
-**Release candidate.** Use a separate virtual environment. Run `python -m pip install .` from the RC2 source directory or, once published, `python -m pip install "nyansqlite==1.3.0rc2"`. A fresh `python -m pip install nyansqlite` selects the stable version, currently 1.2.1.
+**Release candidate.** Install [RC2 from PyPI](https://pypi.org/project/nyansqlite/1.3.0rc2/) in a separate virtual environment with `python -m pip install "nyansqlite==1.3.0rc2"`. A fresh `python -m pip install nyansqlite` selects the stable version, currently 1.2.1.
 
 ### New APIs in both clients
 

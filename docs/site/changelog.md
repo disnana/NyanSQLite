@@ -13,6 +13,7 @@ outline: [2, 3]
 - `NyanSQLiteAIO` に `max_pending_operations` と `admission_timeout`（秒）を追加しました。受付数は既定で無制限です。上限設定時に `0` 秒を指定すると満杯時に即時拒否します。SQLite 実行前の `AdmissionTimeoutError` を処理し、`get_admission_stats()` を `await` なしで参照できます。キャンセル時も実行中の SQLite 処理が終わるまで枠を保持します。
 - `get_storage_stats()` で主データベースの容量を概算し、`MigrationPlan.requires_rebuild` でテーブル・全文検索索引の再構築の有無を確認できます。停止理由と破壊的変更の有無も別に確認します。
 - [複数プロセスの書き込み](./transactions)で待機時間と再試行条件を説明し、[非同期の受付制限](./async)と[店舗別の索引選択](./streaming)に実装例を追加しました。
+- ダークモードでドキュメントのリンク、インラインコード、ナビゲーションを読みやすくしました。
 
 **RC2 からの更新**　非同期版の `await db.close()` は `atomic()` やストリームのブロックを抜けてから呼びます。ブロックを開いたタスクが中で呼ぶと `RuntimeError` になります。終了処理は新規受付を止め、実行中の処理と既に受付待ちの処理が終わるまで待ちます。待機中の処理には元の受付期限が適用されます。
 
@@ -20,7 +21,7 @@ outline: [2, 3]
 
 ## [1.3.0rc2] - 2026-12-13
 
-**リリース候補**。別の仮想環境で、公開前は RC2 のソース直下から `python -m pip install .`、PyPI 公開後は `python -m pip install "nyansqlite==1.3.0rc2"` を実行します。新しい環境での `python -m pip install nyansqlite` は安定版（現在 1.2.1）を選びます。
+**リリース候補**。別の仮想環境で `python -m pip install "nyansqlite==1.3.0rc2"` を実行し、[PyPI の RC2](https://pypi.org/project/nyansqlite/1.3.0rc2/) をインストールします。新しい環境での `python -m pip install nyansqlite` は安定版（現在 1.2.1）を選びます。
 
 ### 同期版・非同期版の新機能
 
