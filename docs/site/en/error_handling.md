@@ -32,7 +32,7 @@ See the [exception reference](./exceptions) for the available classes.
 
 ## When a column disappears after registration
 
-**1.3.0rc3 (release candidate)** qualifies column references in generated SQL. Suppose another connection renames `title` to `subject` after registration. With SQLite’s double-quoted string compatibility (DQS), `SELECT "title" FROM "article"` could return the literal string `"title"` for every row. The qualified reference in `SELECT "article"."title" FROM "article"` fails if the column is missing.
+**NyanSQLite 1.3.0** qualifies column references in generated SQL. Suppose another connection renames `title` to `subject` after registration. With SQLite’s double-quoted string compatibility (DQS), `SELECT "title" FROM "article"` could return the literal string `"title"` for every row. The qualified reference in `SELECT "article"."title" FROM "article"` fails if the column is missing.
 
 - This covers full model reads with `query()`, `get()`, `search()` and `stream_query()`, requested columns in `select()` and `stream_select()`, filters and ordering. Update and delete predicates also resolve actual columns. SQL passed to `execute_raw()` and connection DQS settings remain unchanged.
 - Missing references raise `apsw.SQLError` or `sqlite3.OperationalError`. A snapshot that still sees the old schema may defer the failure until the next read after the block exits. A mismatched primary key definition at the start of a stream raises `SchemaMismatchError`.
@@ -89,7 +89,7 @@ The default `register()` raises `SchemaMismatchError` for conflicting index defi
 
 ## Schema migration
 
-In **RC3**, use [`get_storage_stats()` and `plan.requires_rebuild`](./scale_options) before rebuilding a table or FTS index. Budget separately for WAL growth and backups.
+In **1.3.0**, use [`get_storage_stats()` and `plan.requires_rebuild`](./scale_options) before rebuilding a table or FTS index. Budget separately for WAL growth and backups.
 
 After changing a model, bring the existing table in line with `migrate()` before `register()`.
 

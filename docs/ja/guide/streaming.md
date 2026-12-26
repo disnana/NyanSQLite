@@ -1,8 +1,8 @@
 # 大量の行を一つのスナップショットから読む
 
-**1.3.0rc3（未公開のリリース候補、2026-12-13）** では、`stream_query()` で検証済みモデル、`stream_select()` で指定列の辞書を1件ずつ受け取れます。いずれも全件のリストを保持せずに、整数主キーの順に読みます。試す場合は専用の仮想環境を有効にし、RC3 のソース直下から `python -m pip install .` を実行してください。
+**NyanSQLite 1.3.0** では、`stream_query()` で検証済みモデル、`stream_select()` で指定列の辞書を1件ずつ受け取れます。いずれも全件のリストを保持せずに、整数主キーの順に読みます。`python -m pip install "nyansqlite==1.3.0"` でインストールできます。
 
-外部のキー列に沿って読みたい場合は RC3 で追加した [`stream_many()`](scale_options.md) を使います。このページの整数主キー制約は `stream_query()` と `stream_select()` に適用されます。
+外部のキー列に沿って読みたい場合は 1.3.0 で追加した [`stream_many()`](scale_options.md) を使います。このページの整数主キー制約は `stream_query()` と `stream_select()` に適用されます。
 
 | 目的 | 使うメソッド | 判断の目安 |
 | --- | --- | --- |
@@ -165,7 +165,7 @@ with NyanSQLite() as db:
 
 ## 手元で読み取り時間を比較する
 
-このリリース候補と `pytest-benchmark` をインストールし、リポジトリ直下で実行します。
+NyanSQLite 1.3.0 と `pytest-benchmark` をインストールし、リポジトリ直下で実行します。
 
 ```bash
 python -m pytest tests/test_benchmark.py -k read_ids --benchmark-only

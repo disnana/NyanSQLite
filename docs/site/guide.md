@@ -2,7 +2,7 @@
 
 Pydanticモデルをそのままデータベーススキーマとして利用できる、型安全で高性能なSQLiteラッパー。
 
-[1.3.0rc3 の変更点](./changelog) · [RC3 の実行例](./scale_options) · [一覧・集計とページ送り](./read_options) · [モデルと指定列の読み分け](./streaming)
+[1.3.0 の変更点](./changelog) · [主キー取得・受付制限・容量確認](./scale_options) · [一覧・集計とページ送り](./read_options) · [モデルと指定列の読み分け](./streaming)
 
 ## 目次
 
@@ -15,7 +15,7 @@ Pydanticモデルをそのままデータベーススキーマとして利用で
   - [非同期サポート](./async)
   - [一覧・集計とページ送り](./read_options)
   - [大量の行の読み取り](./streaming)
-  - [RC3 の主キー取得・受付制限・容量確認](./scale_options)
+  - [主キー取得・受付制限・容量確認](./scale_options)
   - [トランザクション](./transactions)
   - [エラーハンドリング](./error_handling)
   - [ベストプラクティス](./best_practices)
@@ -60,12 +60,7 @@ python -m pip install nyansqlite
 
 Python 3.9 以上に対応し、`apsw>=3.40.0.0` と `pydantic>2.0.0` がインストールされます。
 
-**リリース候補 1.3.0rc3（未公開、2026-12-13）** を試すには、別の仮想環境を有効にし、RC3 のソース直下で実行します。
-
-```bash
-python -m pip install .
-python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc3
-```
+この版を指定する場合は `python -m pip install "nyansqlite==1.3.0"` を実行します。
 
 安定版 1.2.1 と RC1 からの更新では、既存 DB のコピーを作り、既定の `register()` で確認します。特に `Optional[UniqueIndexed[int]]` などの型と索引の解釈が変わります。自動移行を有効にする前に、列型、重複、既存の全文検索用テーブルを照合してください。アプリで `orjson` を直接使う場合は依存関係に追加してください。
 
@@ -121,7 +116,7 @@ db.close()
 - **[非同期サポート](./async)**: 非同期環境での使用方法。
 - **[一覧・集計とページ送り](./read_options)** — 型付き一覧、数値の集計、入力順の明細、次のページを取得する。
 - **[大量の行の読み取り](./streaming)** — 整数主キー順にモデルや指定列を1件ずつ処理する。
-- **[RC3 の主キー取得・受付制限・容量確認](./scale_options)** — キー列を順に処理し、混雑時の待ち時間と移行時の空き容量を確認する。
+- **[主キー取得・受付制限・容量確認](./scale_options)** — キー列を順に処理し、混雑時の待ち時間と移行時の空き容量を確認する。
 - **[トランザクション](./transactions)**: データの整合性と一括書き込みの最適化。
 - **[エラーハンドリング](./error_handling)**: 例外処理とトラブルシューティング。
 - **[ベストプラクティス](./best_practices)**: 本番環境での推奨パターン。

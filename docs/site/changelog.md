@@ -4,9 +4,9 @@ outline: [2, 3]
 
 # 更新履歴
 
-## [1.3.0rc3] - 2026-12-13
+## [1.3.0] - 2026-12-26
 
-**リリース候補（未公開）**。専用の仮想環境で RC3 のソース直下から `python -m pip install .` を実行します。`1.3.0rc2` からの追加機能は[実行例と使い分け](./scale_options)で確認できます。既存の呼び出しの既定値は変わりません。
+**リリース**。[PyPI の NyanSQLite 1.3.0](https://pypi.org/project/nyansqlite/1.3.0/) を `python -m pip install "nyansqlite==1.3.0"` でインストールします。`1.3.0rc2` からの追加機能は[実行例と使い分け](./scale_options)で確認できます。既存の呼び出しの既定値は変わりません。
 
 - 同期・非同期の `stream_many()` で同期イテラブルを受け取り、`page_size=256` と `chunk_size=900` を個別に調整できます。同じスナップショットから入力順・重複・欠損を保って読みます。`require_all=True` は欠損ページの先頭を返す前に `KeyError` になります。前のページの出力は残ります。
 - 両クライアントでジャーナル方式の設定前に `busy_timeout_ms` を適用します。`None` はドライバー既定、`0` はロック待ちなし、最大 `2**31 - 1` です。非同期版も接続の初期化は同期処理です。
@@ -21,7 +21,7 @@ outline: [2, 3]
 
 ## [1.3.0rc2] - 2026-12-13
 
-**リリース候補**。別の仮想環境で `python -m pip install "nyansqlite==1.3.0rc2"` を実行し、[PyPI の RC2](https://pypi.org/project/nyansqlite/1.3.0rc2/) をインストールします。新しい環境での `python -m pip install nyansqlite` は安定版（現在 1.2.1）を選びます。
+**リリース候補**。別の仮想環境で `python -m pip install "nyansqlite==1.3.0rc2"` を実行し、[PyPI の RC2](https://pypi.org/project/nyansqlite/1.3.0rc2/) をインストールします。当時、新しい環境での `python -m pip install nyansqlite` は安定版 1.2.1 を選びました。
 
 ### 同期版・非同期版の新機能
 

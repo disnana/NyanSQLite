@@ -48,7 +48,7 @@ RC2 で追加した [`select_as()`、`aggregate()`、`get_many()`、`page_after(
 
 ## 読み書きが混在する API の同時実行数
 
-**RC3** では [`max_pending_operations` と `admission_timeout`](scale_options.md) で接続ごとの受付数と待機秒数を指定できます。上限設定時に `0` 秒を指定すると、満杯なら `AdmissionTimeoutError` が直ちに発生します。受付後に接続を待つ時間や SQL 実行時間はこの期限に含まれません。次のアプリ側セマフォは RC2 や、結果変換まで含めて同時実行数を制限したい場合に使えます。
+**1.3.0** では [`max_pending_operations` と `admission_timeout`](scale_options.md) で接続ごとの受付数と待機秒数を指定できます。上限設定時に `0` 秒を指定すると、満杯なら `AdmissionTimeoutError` が直ちに発生します。受付後に接続を待つ時間や SQL 実行時間はこの期限に含まれません。次のアプリ側セマフォは RC2 や、結果変換まで含めて同時実行数を制限したい場合に使えます。
 
 一つの接続を多数のタスクで共有する場合は、読み書きの両方が通る受付枠を試してください。次は同じイベントループ内のサービスで共有する例です。`limit=1` は測定の出発点です。CPU に余裕がある場合でも、接続を待つ処理が増えると読み取りの応答時間が長くなることがあります。
 
@@ -75,13 +75,13 @@ class OrderAccess:
 
 ## 非同期接続を閉じる
 
-RC3 の `await db.close()` は新規受付を止め、実行中の処理と既に受付待ちの処理の終了を待ちます。待機中の呼び出しの順番と期限は維持されます。終了処理自体には `admission_timeout` が適用されません。待っているタスクを取り消しても終了処理は続きます。完了を確認するにはもう一度 `await db.close()` を呼びます。
+1.3.0 の `await db.close()` は新規受付を止め、実行中の処理と既に受付待ちの処理の終了を待ちます。待機中の呼び出しの順番と期限は維持されます。終了処理自体には `admission_timeout` が適用されません。待っているタスクを取り消しても終了処理は続きます。完了を確認するにはもう一度 `await db.close()` を呼びます。
 
 `atomic()` やストリームを開いたタスクは、ブロック内で `await db.close()` を呼ぶと `RuntimeError` になります。ブロックを抜けてから接続を閉じてください。
 
 ## 大きな結果を読み取る
 
-`stream_query()`、`stream_select()`、RC3 の [`stream_many()`](scale_options.md) は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
+`stream_query()`、`stream_select()`、1.3.0 の [`stream_many()`](scale_options.md) は `async with` で開きます。`await db.query(...)` は従来どおりリストを返します。以下は上の `async with NyanSQLiteAIO(...) as db:` 内で実行します。
 
 ```python
 async with db.stream_query(Article, page_size=128) as rows:

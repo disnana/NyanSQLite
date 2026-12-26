@@ -2,7 +2,7 @@
 
 A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly as database schemas, providing type safety and high performance.
 
-[Changes in 1.3.0rc3](../../CHANGELOG.md) · [RC3 examples](guide/scale_options.md) · [Lists, aggregates and pagination](guide/read_options.md) · [Choosing between models and selected columns](guide/streaming.md)
+[Changes in 1.3.0](../../CHANGELOG.md) · [Ordered key reads, admission and storage](guide/scale_options.md) · [Lists, aggregates and pagination](guide/read_options.md) · [Choosing between models and selected columns](guide/streaming.md)
 
 ## Table of Contents
 
@@ -15,7 +15,7 @@ A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly
   - [Async Support](guide/async.md)
   - [Lists, aggregates and pagination](guide/read_options.md)
   - [Streaming Reads](guide/streaming.md)
-  - [RC3 key reads, admission and storage](guide/scale_options.md)
+  - [Ordered key reads, admission and storage](guide/scale_options.md)
   - [Transactions](guide/transactions.md)
   - [Error Handling](guide/error_handling.md)
   - [Performance](guide/performance.md)
@@ -59,12 +59,7 @@ python -m pip install nyansqlite
 
 Use Python 3.9 or later. The standard install includes `apsw>=3.40.0.0` and `pydantic>2.0.0`.
 
-To try the **unreleased 1.3.0rc3 candidate (2026-12-13)**, activate a separate virtual environment and run these commands from the RC3 source directory.
-
-```bash
-python -m pip install .
-python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc3
-```
+To pin this release, run `python -m pip install "nyansqlite==1.3.0"`.
 
 When upgrading from stable 1.2.1 or RC1, run the default `register()` on a copy of the database. Starting with RC2, NyanSQLite interprets types and indexes differently for annotations such as `Optional[UniqueIndexed[int]]`. Check column types, duplicate values and existing full-text tables before enabling automatic migrations. If your application imports `orjson`, declare it directly.
 
@@ -120,7 +115,7 @@ For more detailed information, please refer to the following guides:
 - **[Async Support](guide/async.md)**: Using NyanSQLite in asynchronous environments.
 - **[Lists, aggregates and pagination](guide/read_options.md)** — Validate summaries, aggregate amounts, batch records and request a following page.
 - **[Streaming Reads](guide/streaming.md)** — Iterate over models or selected fields in integer primary key order.
-- **[RC3 key reads, admission and storage](guide/scale_options.md)** — Stream keys, tune waits under load and check free space before a migration.
+- **[Ordered key reads, admission and storage](guide/scale_options.md)** — Stream keys, tune waits under load and check free space before a migration.
 - **[Transactions](guide/transactions.md)**: Ensuring data integrity and optimizing bulk writes.
 - **[Error Handling](guide/error_handling.md)**: Handling exceptions and troubleshooting.
 - **[Performance](guide/performance.md)**: Tuning NyanSQLite for maximum speed.

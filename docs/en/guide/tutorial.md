@@ -16,7 +16,7 @@ To install the stable version in a fresh virtual environment, run the following 
 python -m pip install nyansqlite
 ```
 
-Run the examples in order. They use in-memory databases so you can repeat the tutorial. For the optional streaming example, activate a separate virtual environment and run `python -m pip install .` from the unreleased 1.3.0rc3 source directory.
+Run the examples in order. They use in-memory databases so you can repeat the tutorial. For the optional streaming example, install NyanSQLite 1.3.0 with `python -m pip install "nyansqlite==1.3.0"`.
 
 ## Lesson 1: Your First Database
 
@@ -127,7 +127,7 @@ db.insert_many(users)
 assert db.count(User) == 1001
 ```
 
-**Optional with the release candidate.** Read only email addresses and check the count. `page_size` caps rows per fetch and `limit` caps the total.
+**Optional with NyanSQLite 1.3.0.** Read only email addresses and check the count. `page_size` caps rows per fetch and `limit` caps the total.
 
 ```python
 with db.stream_select(User, ["email"], page_size=64, limit=100) as rows:

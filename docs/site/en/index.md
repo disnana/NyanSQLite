@@ -29,7 +29,7 @@ features:
   - title: "Streaming reads"
     details: "Iterate over validated models or selected fields in integer primary key order."
     link: /en/streaming
-  - title: "RC3 key reads, admission and storage"
+  - title: "Ordered key reads, admission and storage"
     details: "Read IDs in request order, tune admission and lock waits, and check free space before migration."
     link: /en/scale_options
   - title: "Filters and full-text search"

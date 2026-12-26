@@ -1,8 +1,8 @@
 # Read large result sets from one snapshot
 
-**1.3.0rc3 (unreleased candidate, 2026-12-13)** offers `stream_query()` for validated models and `stream_select()` for dictionaries of selected fields. Both yield one row at a time in integer primary key order without keeping a list of every match. Use a dedicated environment. Run `python -m pip install .` from the RC3 source directory.
+**NyanSQLite 1.3.0** offers `stream_query()` for validated models and `stream_select()` for dictionaries of selected fields. Both yield one row at a time in integer primary key order without keeping a list of every match. Install the release with `python -m pip install "nyansqlite==1.3.0"`.
 
-For an externally supplied sequence of keys, RC3 adds [`stream_many()`](scale_options.md). The integer primary key requirement on this page applies to `stream_query()` and `stream_select()`.
+For an externally supplied sequence of keys, 1.3.0 adds [`stream_many()`](scale_options.md). The integer primary key requirement on this page applies to `stream_query()` and `stream_select()`.
 
 | Task | Method | What to expect |
 | --- | --- | --- |
@@ -165,7 +165,7 @@ For a chronological list, consider [`page_after()`](read_options.md) with `(tena
 
 ## Compare read times locally
 
-Install the release candidate and `pytest-benchmark`, then run this command from the repository root.
+Install NyanSQLite 1.3.0 and `pytest-benchmark`, then run this command from the repository root.
 
 ```bash
 python -m pytest tests/test_benchmark.py -k read_ids --benchmark-only

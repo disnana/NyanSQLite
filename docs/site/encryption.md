@@ -1,6 +1,6 @@
 ﻿# 暗号化ガイド（計画中）
 
-NyanSQLite 1.3.0rc3 はデータベースファイルの透過的暗号化に対応していません。
+NyanSQLite 1.3.0 はデータベースファイルの透過的暗号化に対応していません。
 
 以下のアプリ側の暗号化例にはPython 3.10以上と `nyansqlite[encryption]` を使用してください。Python 3.9では、このextraは `cryptography` をインストールしません。
 

@@ -15,15 +15,15 @@ class NyanSQLite:
 - `wal` (bool): Whether to enable WAL (Write-Ahead Logging) mode. Defaults to `True`.
 - `strict_deserialization` controls malformed JSON and date handling. Set `True` to raise `ValueError`. The default `False` warns and returns the raw value. Subsequent [model validation](../guide/validation.md) can still fail.
 - Set `statement_cache_size` to a nonnegative integer to choose the number of SQL statements to cache. Zero disables caching. `None` uses the backend default.
-- **RC3.** `busy_timeout_ms=None` preserves the driver default on connection. Set an integer from `0` to `2**31 - 1` for SQLite lock waits in milliseconds. Zero disables waiting. Booleans are invalid.
+- **1.3.0.** `busy_timeout_ms=None` preserves the driver default on connection. Set an integer from `0` to `2**31 - 1` for SQLite lock waits in milliseconds. Zero disables waiting. Booleans are invalid.
 
 ### `NyanSQLiteAIO`
 
-In addition to the shared options, **RC3** accepts keyword-only `max_pending_operations=None` (a positive integer limits admissions) and `admission_timeout=None` (seconds to wait with a limit in place, `0` rejects immediately when full). Invalid values or a timeout without a slot limit raise `ValueError`. Both immediate rejection and expiry raise `AdmissionTimeoutError` before the call reaches SQLite. Connection setup is synchronous. [Async operations](../guide/async.md) · [RC3 examples](../guide/scale_options.md)
+In addition to the shared options, **1.3.0** accepts keyword-only `max_pending_operations=None` (a positive integer limits admissions) and `admission_timeout=None` (seconds to wait with a limit in place, `0` rejects immediately when full). Invalid values or a timeout without a slot limit raise `ValueError`. Both immediate rejection and expiry raise `AdmissionTimeoutError` before the call reaches SQLite. Connection setup is synchronous. [Async operations](../guide/async.md) · [1.3.0 examples](../guide/scale_options.md)
 
 ### `get_admission_stats`
 
-**RC3, async client only.** Call `db.get_admission_stats()` without `await` for a dictionary of settings, current `waiting` and `active` counts and cumulative `admitted`, `timed_out`, `cancelled_waiting` and `cancelled_active` counts.
+**1.3.0, async client only.** Call `db.get_admission_stats()` without `await` for a dictionary of settings, current `waiting` and `active` counts and cumulative `admitted`, `timed_out`, `cancelled_waiting` and `cancelled_active` counts.
 
 ---
 
@@ -91,7 +91,7 @@ Pass a list or tuple of keys matching the single int, str or bytes primary key. 
 db.stream_many(model, keys, *, page_size=256, chunk_size=900, require_all=False)
 ```
 
-**RC3.** Use `with` or `async with` and iterate on the opening thread or task. Pass a synchronous iterable matching a single `int`, `str` or `bytes` primary key. Read 1 to 1,024 keys per page in input order on one snapshot. `chunk_size` is a positive integer limiting keys per statement. Duplicates share a model within a page. Missing keys yield `None`. With `require_all=True`, `KeyError` precedes the first result of a page containing a missing key. Earlier pages remain delivered. [Examples](../guide/scale_options.md)
+**1.3.0.** Use `with` or `async with` and iterate on the opening thread or task. Pass a synchronous iterable matching a single `int`, `str` or `bytes` primary key. Read 1 to 1,024 keys per page in input order on one snapshot. `chunk_size` is a positive integer limiting keys per statement. Duplicates share a model within a page. Missing keys yield `None`. With `require_all=True`, `KeyError` precedes the first result of a page containing a missing key. Earlier pages remain delivered. [Examples](../guide/scale_options.md)
 
 ### `page_after`
 
@@ -191,13 +191,13 @@ Runs the SQLite `VACUUM` command to optimize the database file size.
 
 ### `get_storage_stats`
 
-**RC3.** `db.get_storage_stats()` (async client, `await db.get_storage_stats()`) returns a dictionary for the `main` database containing `page_size`, `page_count`, `freelist_count`, `logical_bytes`, `reusable_bytes`, `journal_mode` and file observations `database_bytes`, `wal_bytes`, `shm_bytes`, `filesystem_free_bytes`. This read-only estimate reports `None` for file values in memory or on individual lookup failure. Missing WAL and SHM files count as `0`. [Migration space](../guide/scale_options.md)
+**1.3.0.** `db.get_storage_stats()` (async client, `await db.get_storage_stats()`) returns a dictionary for the `main` database containing `page_size`, `page_count`, `freelist_count`, `logical_bytes`, `reusable_bytes`, `journal_mode` and file observations `database_bytes`, `wal_bytes`, `shm_bytes`, `filesystem_free_bytes`. This read-only estimate reports `None` for file values in memory or on individual lookup failure. Missing WAL and SHM files count as `0`. [Migration space](../guide/scale_options.md)
 
 ### `plan_migration`
 
 `db.plan_migration(Model, fill=None)` returns a plan without changing the database. Check `plan.blocked` for reasons to stop and `plan.has_destructive` for changes requiring permission. `plan.sql` omits Python copy operations and checks.
 
-**RC3.** `MigrationPlan.requires_rebuild` is `True` if the steps include `rebuild_table` or `rebuild_fts`.
+**1.3.0.** `MigrationPlan.requires_rebuild` is `True` if the steps include `rebuild_table` or `rebuild_fts`.
 
 ### `migrate`
 
@@ -215,7 +215,7 @@ Group operations using `with db.atomic():` or `async with db.atomic():`. Nested 
 ```python
 def close(self) -> None
 ```
-Closes the database connection. In RC3, call `await db.close()` after leaving async `atomic()` and streaming blocks. A call from the owning task inside the block raises `RuntimeError`. See [async shutdown](../guide/async.md).
+Closes the database connection. In 1.3.0, call `await db.close()` after leaving async `atomic()` and streaming blocks. A call from the owning task inside the block raises `RuntimeError`. See [async shutdown](../guide/async.md).
 
 ### `backend`
 

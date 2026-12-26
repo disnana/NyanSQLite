@@ -6,7 +6,7 @@ Using the [invoice example](read_options.md), compare totals for the same shop a
 
 For `get_many()`, vary the fraction of repeated and missing keys. For `page_after()`, vary the number of tied timestamps and the starting position. Check the order and count before and after adding an index and record first-page and subsequent-page times separately.
 
-For RC3 [`stream_many()`](scale_options.md), use the same keys as for `get_many()`. Vary `page_size` and `chunk_size` independently. Measure time to first row, time to consume all rows and peak memory. Record whether the measurements include building input and output lists.
+For 1.3.0 [`stream_many()`](scale_options.md), use the same keys as for `get_many()`. Vary `page_size` and `chunk_size` independently. Measure time to first row, time to consume all rows and peak memory. Record whether the measurements include building input and output lists.
 
 ## Fetch only what you need
 

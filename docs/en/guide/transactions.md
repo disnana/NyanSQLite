@@ -97,7 +97,7 @@ Since RC2, [`get_many()` and `page_after()`](read_options.md) have different sna
 
 ## Transactions during a scan
 
-[`stream_query()` and `stream_select()`](streaming.md) and the RC3 method [`stream_many()`](scale_options.md) hold an `atomic()` block across pages. Pages share a transaction. After `break`, leave the streaming block promptly before reusing the connection. If there is an enclosing `atomic()` block, its snapshot stays open until that transaction ends. Watch WAL growth during long reads.
+[`stream_query()` and `stream_select()`](streaming.md) and the 1.3.0 method [`stream_many()`](scale_options.md) hold an `atomic()` block across pages. Pages share a transaction. After `break`, leave the streaming block promptly before reusing the connection. If there is an enclosing `atomic()` block, its snapshot stays open until that transaction ends. Watch WAL growth during long reads.
 
 ## Choose a transaction size
 
@@ -109,7 +109,7 @@ Open a separate connection in each worker after the process starts. Complete mig
 
 ### Choose a wait time per connection
 
-In **RC3**, both clients accept [`busy_timeout_ms=250`](scale_options.md) at connection time, before journal mode setup. `None` preserves the driver default and `0` disables waiting. The async `admission_timeout` controls seconds spent waiting for a slot.
+In **1.3.0**, both clients accept [`busy_timeout_ms=250`](scale_options.md) at connection time, before journal mode setup. `None` preserves the driver default and `0` disables waiting. The async `admission_timeout` controls seconds spent waiting for a slot.
 
 With the default settings, connections typically start with a 0 ms busy timeout for APSW and 5,000 ms for the standard sqlite3 driver. The following example also works in RC2. It checks the actual setting and sets a 250 ms timeout after the connection opens.
 

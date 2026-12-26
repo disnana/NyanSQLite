@@ -4,9 +4,9 @@ outline: [2, 3]
 
 # CHANGELOG
 
-## [1.3.0rc3] - 2026-12-13
+## [1.3.0] - 2026-12-26
 
-**Unreleased candidate.** In a separate virtual environment, run `python -m pip install .` from the RC3 source directory. The [examples and selection guide](./scale_options) cover the additions since `1.3.0rc2`. Existing calls keep their default settings.
+**Release.** Install [NyanSQLite 1.3.0 from PyPI](https://pypi.org/project/nyansqlite/1.3.0/) with `python -m pip install "nyansqlite==1.3.0"`. The [examples and selection guide](./scale_options) cover the additions since `1.3.0rc2`. Existing calls keep their default settings.
 
 - Both clients support `stream_many()` over a synchronous iterable. Set `page_size=256` and `chunk_size=900` independently. Results share a snapshot and preserve key order, duplicates and missing values. With `require_all=True`, a missing key raises `KeyError` before that page is delivered. Earlier output remains.
 - Both clients apply `busy_timeout_ms` before setting the journal mode. `None` keeps the driver default, `0` disables SQLite lock waiting and the maximum is `2**31 - 1`. Async client construction is synchronous.
@@ -21,7 +21,7 @@ outline: [2, 3]
 
 ## [1.3.0rc2] - 2026-12-13
 
-**Release candidate.** Install [RC2 from PyPI](https://pypi.org/project/nyansqlite/1.3.0rc2/) in a separate virtual environment with `python -m pip install "nyansqlite==1.3.0rc2"`. A fresh `python -m pip install nyansqlite` selects the stable version, currently 1.2.1.
+**Release candidate.** Install [RC2 from PyPI](https://pypi.org/project/nyansqlite/1.3.0rc2/) in a separate virtual environment with `python -m pip install "nyansqlite==1.3.0rc2"`. At the time, a fresh `python -m pip install nyansqlite` selected stable version 1.2.1.
 
 ### New APIs in both clients
 

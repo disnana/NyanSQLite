@@ -97,7 +97,7 @@ RC2 で追加した [`get_many()` と `page_after()`](read_options.md) は、前
 
 ## 走査中のトランザクション
 
-[`stream_query()` と `stream_select()`](streaming.md)、RC3 の [`stream_many()`](scale_options.md) は、読み取りブロックの間 `atomic()` を保持します。ページごとのコミットはありません。`break` 後はすぐに読み取りブロックを抜け、同じ接続の次の処理へ進みます。外側の `atomic()` 内で呼ぶと、そのトランザクションが終了するまでスナップショットが残ります。長い読み取りでは WAL の増加に注意してください。
+[`stream_query()` と `stream_select()`](streaming.md)、1.3.0 の [`stream_many()`](scale_options.md) は、読み取りブロックの間 `atomic()` を保持します。ページごとのコミットはありません。`break` 後はすぐに読み取りブロックを抜け、同じ接続の次の処理へ進みます。外側の `atomic()` 内で呼ぶと、そのトランザクションが終了するまでスナップショットが残ります。長い読み取りでは WAL の増加に注意してください。
 
 ## トランザクションの大きさ
 
@@ -109,7 +109,7 @@ RC2 で追加した [`get_many()` と `page_after()`](read_options.md) は、前
 
 ### 接続ごとに待ち時間を選ぶ
 
-**RC3** では両クライアントで [`busy_timeout_ms=250`](scale_options.md) のように接続時に指定できます。ジャーナル方式を設定する前に適用されます。`None` はドライバー既定、`0` は待機なしです。非同期版の `admission_timeout` は受付枠を待つ秒数です。
+**1.3.0** では両クライアントで [`busy_timeout_ms=250`](scale_options.md) のように接続時に指定できます。ジャーナル方式を設定する前に適用されます。`None` はドライバー既定、`0` は待機なしです。非同期版の `admission_timeout` は受付枠を待つ秒数です。
 
 既定では通常、APSW の待ち時間は 0 ms、標準の sqlite3 では 5,000 ms です。RC2 を使う場合も、次のように接続を開いた後で待ち時間を確認し、250 ms に変更できます。
 

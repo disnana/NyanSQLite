@@ -28,7 +28,7 @@ NyanSQLiteは、Pydanticモデルをそのままデータベーススキーマ�
 | **複雑な型を透過的に処理** | dict や list を JSON で保存、自動で Python オブジェクトに戻す |
 | **パフォーマンス最適化** | WAL モード、バッチ処理による高速化 |
 
-### 1.3.0rc3 の変更点（リリース候補、未公開、2026-12-13）
+### 1.3.0 の変更点（2026-12-26）
 
 RC2 からの変更をまとめました。既定値は変わりません。[実行例と使い分け](docs/ja/guide/scale_options.md) · [変更履歴](CHANGELOG.md#更新履歴)
 
@@ -71,12 +71,7 @@ Python 3.9 以上で利用できます。新しい仮想環境で安定版をイ
 python -m pip install nyansqlite
 ```
 
-未公開の **1.3.0rc3** を試すには、別の仮想環境を有効にし、RC3 のソース直下で実行します。
-
-```bash
-python -m pip install .
-python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc3
-```
+1.3.0 を指定してインストールする場合は `python -m pip install "nyansqlite==1.3.0"` を実行します。
 
 ### ⚡ 5分クイックスタート
 
@@ -148,7 +143,7 @@ with db.stream_select(Article, ["title"], desc=True, limit=10) as rows:
         print(row["title"])
 ```
 
-RC3 で外部から届いた ID を処理する場合は、同じ位置に次のコードを追加します。`stream_many()` は指定順に読み、重複した位置も返します。欠損した ID は `None` になります。
+1.3.0 で外部から届いた ID を処理する場合は、同じ位置に次のコードを追加します。`stream_many()` は指定順に読み、重複した位置も返します。欠損した ID は `None` になります。
 
 ```python
 keys = (key for key in (1, 9, 1))
@@ -163,7 +158,7 @@ with db.stream_many(Article, keys, page_size=2) as rows:
 
 ### ⚙️ コンストラクタオプション
 
-RC3 では下の引数に `busy_timeout_ms=250` を追加すると、短いロック競合を最大約 250 ミリ秒待てます。指定を省くとドライバーの既定値が使われます。
+1.3.0 では下の引数に `busy_timeout_ms=250` を追加すると、短いロック競合を最大約 250 ミリ秒待てます。指定を省くとドライバーの既定値が使われます。
 
 ```python
 db = NyanSQLite(
@@ -466,7 +461,7 @@ NyanSQLite is a type-safe, high-performance SQLite wrapper that transforms Pydan
 | **Complex Types** | Transparent handling of dict, list, and custom types |
 | **Performance Optimized** | WAL mode, batch inserts, parameterized queries |
 
-### Changes since RC2 in 1.3.0rc3 (unreleased candidate, 2026-12-13)
+### Changes in 1.3.0 since RC2 (2026-12-26)
 
 Existing settings keep their defaults. See the [examples and selection guide](docs/en/guide/scale_options.md) and [changelog](CHANGELOG.md).
 
@@ -507,12 +502,7 @@ Use Python 3.9 or later. In a fresh virtual environment, the following command i
 python -m pip install nyansqlite
 ```
 
-To try the **unreleased 1.3.0rc3 candidate**, activate a separate virtual environment and run these commands from the RC3 source directory.
-
-```bash
-python -m pip install .
-python -c "import nyansqlite; print(nyansqlite.__version__)"  # 1.3.0rc3
-```
+To install version 1.3.0 explicitly, run `python -m pip install "nyansqlite==1.3.0"`.
 
 ### ⚡ Quick Start
 
@@ -574,7 +564,7 @@ with db.stream_select(Post, ["title"], desc=True, limit=10) as rows:
         print(row["title"])
 ```
 
-In RC3, insert the following example at the same point to read IDs in request order. `stream_many()` preserves duplicate positions and returns `None` for each missing ID.
+In 1.3.0, insert the following example at the same point to read IDs in request order. `stream_many()` preserves duplicate positions and returns `None` for each missing ID.
 
 ```python
 keys = (key for key in (1, 9, 1))
@@ -605,15 +595,15 @@ Leave the block promptly to release the read. With `NyanSQLiteAIO`, use `async w
 - `select_as(model, result_model, ...)` – Validate a typed summary
 - `aggregate(model, field, ...)` – Compute numeric statistics
 - `get_many(model, keys, ...)` – Fetch models in primary key input order
-- `stream_many(model, keys, ...)` – Read keys from an iterable in pages (RC3)
-- `get_storage_stats()` – Inspect main database pages, files and available space (RC3)
+- `stream_many(model, keys, ...)` – Read keys from an iterable in pages (1.3.0)
+- `get_storage_stats()` – Inspect main database pages, files and available space (1.3.0)
 - `page_after(model, order_by=..., ...)` – Continue from a tuple of stored values
 - `vacuum()` – Optimize database file
 - `close()` – Close connection
 
 **Constructor Options:**
 
-In RC3, add `busy_timeout_ms=250` to the arguments below to wait up to about 250 ms for brief lock conflicts. Omit it to keep the driver default.
+In 1.3.0, add `busy_timeout_ms=250` to the arguments below to wait up to about 250 ms for brief lock conflicts. Omit it to keep the driver default.
 
 ```python
 db = NyanSQLite(

@@ -1,6 +1,6 @@
 # Large key lists, async admission and migration space
 
-**New in 1.3.0rc3 (unreleased candidate).** Existing settings keep their RC2 defaults. Activate a separate virtual environment and run `python -m pip install .` from the RC3 source directory. Each example runs independently.
+**New in 1.3.0.** Existing settings keep their RC2 defaults. Install the release with `python -m pip install "nyansqlite==1.3.0"`. Each example runs independently.
 
 | Task | Choose | What to tune |
 | --- | --- | --- |

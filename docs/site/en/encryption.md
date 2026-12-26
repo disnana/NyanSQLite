@@ -1,6 +1,6 @@
 # Encryption Guide (Planned)
 
-NyanSQLite 1.3.0rc3 does not include transparent database encryption.
+NyanSQLite 1.3.0 does not include transparent database encryption.
 
 Use Python 3.10+ and `nyansqlite[encryption]` for the application-side example below. On Python 3.9, this extra does not install `cryptography`.
 
