@@ -2,7 +2,7 @@
 
 A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly as database schemas, providing type safety and high performance.
 
-[Changes and options in 1.3.0rc2](../../CHANGELOG.md) · [Lists, aggregates and pagination](guide/read_options.md) · [Choosing between models and selected columns](guide/streaming.md)
+[Changes in 1.3.0](../../CHANGELOG.md) · [Ordered key reads, admission and storage](guide/scale_options.md) · [Lists, aggregates and pagination](guide/read_options.md) · [Choosing between models and selected columns](guide/streaming.md)
 
 ## Table of Contents
 
@@ -15,6 +15,7 @@ A Pydantic-native SQLite wrapper that allows you to use Pydantic models directly
   - [Async Support](guide/async.md)
   - [Lists, aggregates and pagination](guide/read_options.md)
   - [Streaming Reads](guide/streaming.md)
+  - [Ordered key reads, admission and storage](guide/scale_options.md)
   - [Transactions](guide/transactions.md)
   - [Error Handling](guide/error_handling.md)
   - [Performance](guide/performance.md)
@@ -58,13 +59,9 @@ python -m pip install nyansqlite
 
 Use Python 3.9 or later. The standard install includes `apsw>=3.40.0.0` and `pydantic>2.0.0`.
 
-To try the **1.3.0rc2 release candidate (2026-12-13)**, use a separate virtual environment. Before publication, run `python -m pip install .` from the RC2 source directory. Once available on PyPI, pin the version as follows.
+To pin this release, run `python -m pip install "nyansqlite==1.3.0"`.
 
-```bash
-python -m pip install "nyansqlite==1.3.0rc2"
-```
-
-When upgrading from stable 1.2.1 or RC1, run the default `register()` on a copy of the database. RC2 interprets types and indexes differently for annotations such as `Optional[UniqueIndexed[int]]`. Check column types, duplicate values and existing full-text tables before enabling automatic migrations. If your application imports `orjson`, declare it directly.
+When upgrading from stable 1.2.1 or RC1, run the default `register()` on a copy of the database. Starting with RC2, NyanSQLite interprets types and indexes differently for annotations such as `Optional[UniqueIndexed[int]]`. Check column types, duplicate values and existing full-text tables before enabling automatic migrations. If your application imports `orjson`, declare it directly.
 
 ---
 
@@ -117,7 +114,8 @@ For more detailed information, please refer to the following guides:
 - **[Validation](guide/validation.md)**: Schema validation and data handling with Pydantic.
 - **[Async Support](guide/async.md)**: Using NyanSQLite in asynchronous environments.
 - **[Lists, aggregates and pagination](guide/read_options.md)** — Validate summaries, aggregate amounts, batch records and request a following page.
-- **[Streaming Reads](guide/streaming.md)** — Iterate over models or selected fields in 1.3.0rc2 (release candidate).
+- **[Streaming Reads](guide/streaming.md)** — Iterate over models or selected fields in integer primary key order.
+- **[Ordered key reads, admission and storage](guide/scale_options.md)** — Stream keys, tune waits under load and check free space before a migration.
 - **[Transactions](guide/transactions.md)**: Ensuring data integrity and optimizing bulk writes.
 - **[Error Handling](guide/error_handling.md)**: Handling exceptions and troubleshooting.
 - **[Performance](guide/performance.md)**: Tuning NyanSQLite for maximum speed.

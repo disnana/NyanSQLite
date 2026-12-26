@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 import threading
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from numbers import Integral
 from typing import Any, Optional, TypeVar, Union, overload
@@ -23,6 +23,7 @@ from ._schema import (
     model_to_fts5,
     model_to_table_name,
 )
+from ._storage import StorageStats, storage_stats
 from ._stream import page_reader, projected_reader, stream_filters, stream_rows
 from ._types import compile_deserializer, compile_serializer, is_searchable, serialize_value
 from ._update_validation import needs_row_validation, prepare_update, validated_values
@@ -353,6 +354,7 @@ class NyanSQLite:
         wal: bool = True,
         strict_deserialization: bool = False,
         statement_cache_size: Optional[int] = None,
+        busy_timeout_ms: Optional[int] = None,
     ):
         """NyanSQLiteを初期化します。
 
@@ -364,8 +366,14 @@ class NyanSQLite:
                                          Falseの場合、警告を出して生の値を返します。
             statement_cache_size (Optional[int]): よく使うSQL文のキャッシュ件数。
                                                   Noneの場合はバックエンドの既定値を使います。
+            busy_timeout_ms (Optional[int]): SQLiteのロック待ち時間（0～2,147,483,647ミリ秒）。
+                                             Noneならドライバーの既定値を保ち、0なら待機しません。
+                                             SQLite lock wait in milliseconds. None keeps the driver default.
+                                             Zero disables waiting. This does not set a query deadline.
         """
-        self._conn     = NyanConnection(path, wal=wal, statement_cache_size=statement_cache_size)
+        self._conn = NyanConnection(
+            path, wal=wal, statement_cache_size=statement_cache_size, busy_timeout_ms=busy_timeout_ms
+        )
         self._registry: dict[type[BaseModel], _Meta] = {}
         self._lock     = threading.RLock()
         self._transaction_state = threading.local()
@@ -423,6 +431,16 @@ class NyanSQLite:
                 allow_destructive=allow_destructive, backup=backup, fill=fill,
             )
             registry[model] = metadata
+
+    def get_storage_stats(self) -> StorageStats:
+        """Inspect main database pages and file sizes without a checkpoint.
+
+        main の利用ページ・再利用可能なページとファイル長を確認します。
+        Memory databases have no file metrics. File sizes and free bytes are
+        observations only. Use plan_migration() to check for rebuilds.
+        """
+        with self._lock:
+            return storage_stats(self._conn)
 
     def plan_migration(
         self, model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None
@@ -693,6 +711,42 @@ class NyanSQLite:
                 lambda cols, rows: self._from_rows(model, meta, cols, rows),
                 desc=desc, limit=limit,
             )
+            with stream_rows(read) as rows:
+                yield rows
+
+    @contextmanager
+    def stream_many(
+        self,
+        model: type[M],
+        keys: Iterable[Any],
+        *,
+        page_size: int = 256,
+        chunk_size: int = 900,
+        require_all: bool = False,
+    ) -> Generator[Iterator[Optional[M]], None, None]:
+        """主キーを入力順に1つのスナップショットから読み取ります。
+
+        同期イテラブルを開いたスレッドで page_size 件ずつ消費します（1〜1024）。
+        欠損は None。同一ページの重複は同じモデルを返します。require_all=True なら
+        欠損ページの先頭を返す前に KeyError になります。先に渡した行は取り消せません。
+
+        Stream a synchronous iterable of primary keys in input order on one snapshot.
+        Use with and consume in the opening thread. Keep the input nonblocking.
+        Each page uses get_many with chunk_size as the SQL key limit. Duplicates
+        share a model within a page. Missing keys yield None or raise KeyError
+        before that page is emitted if require_all is true. Earlier pages remain delivered.
+        """
+        with self.atomic():
+            take = _reads.key_pages(self._meta(model), keys, page_size, chunk_size, require_all)
+
+            def read() -> list[Optional[M]]:
+                batch = take()
+                if not batch:
+                    return []
+                page = self.get_many(model, batch, chunk_size=chunk_size, require_all=require_all)
+                page.reverse()  # stream_rows pops from the end to release consumed models.
+                return page
+
             with stream_rows(read) as rows:
                 yield rows
 

@@ -4,7 +4,7 @@ import asyncio
 import contextvars
 import os
 import re
-from collections.abc import AsyncGenerator, AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Mapping
 from contextlib import asynccontextmanager
 from numbers import Integral
 from typing import Any, Optional, TypeVar, Union, overload
@@ -12,6 +12,7 @@ from typing import Any, Optional, TypeVar, Union, overload
 from pydantic import BaseModel
 
 from . import _reads
+from ._admission import Admission, drain
 from ._connection import NyanConnection
 from ._insert import can_bind_fields_directly, insert_dumped_rows, insert_statement, model_insert_row
 from ._migrate import MigrationPlan, register_model, run_migration
@@ -24,6 +25,7 @@ from ._schema import (
     model_to_fts5,
     model_to_table_name,
 )
+from ._storage import StorageStats, storage_stats
 from ._stream import page_reader, projected_reader, stream_filters, stream_rows_aio
 from ._types import compile_deserializer, compile_serializer, is_searchable, serialize_value, small_projection_decoder
 from ._update_validation import needs_row_validation, prepare_update, validated_values
@@ -321,6 +323,10 @@ class NyanSQLiteAIO:
         wal: bool = True,
         strict_deserialization: bool = False,
         statement_cache_size: Optional[int] = None,
+        busy_timeout_ms: Optional[int] = None,
+        *,
+        max_pending_operations: Optional[int] = None,
+        admission_timeout: Optional[float] = None,
     ):
         """NyanSQLiteAIOを初期化します。
         Initialize NyanSQLiteAIO.
@@ -334,14 +340,36 @@ class NyanSQLiteAIO:
                                           Whether to perform strict checks during deserialization.
             statement_cache_size (Optional[int]): SQL文のキャッシュ件数。Noneならバックエンドの既定値。
                                                   Prepared statement cache size; None uses the backend default.
+            busy_timeout_ms (Optional[int]): SQLiteのロック待ち時間（0～2,147,483,647ミリ秒）。
+                                             Noneならドライバーの既定値を保ち、0なら待機しません。
+                                             SQLite lock wait in milliseconds. None keeps the driver default.
+                                             Zero disables waiting. This does not set a query deadline.
+            max_pending_operations: 同時に受け付ける処理数。None は無制限。
+                Limit admitted database operations, including those waiting for a lock.
+            admission_timeout: 受付待ちの上限秒数。上限設定時のみ。0 は満杯なら即時拒否。
+                Seconds to wait for a slot. None waits indefinitely. Zero rejects immediately when full.
         """
-        self._conn     = NyanConnection(path, wal=wal, statement_cache_size=statement_cache_size)
+        self._admission = Admission(max_pending_operations, admission_timeout)
+        self._close_task: Optional[asyncio.Task[None]] = None
+        self._conn = NyanConnection(
+            path, wal=wal, statement_cache_size=statement_cache_size, busy_timeout_ms=busy_timeout_ms
+        )
         self._registry: dict[type[BaseModel], _Meta] = {}
         self._conn_lock = asyncio.Lock()   # SQLite接続への実アクセスを短く保護
         self._write_lock = asyncio.Lock()  # 書き込みとトランザクション境界を保護
         self._lock_owner = None            # ロックを保持しているタスク
         self._transaction_registry: Optional[dict[type[BaseModel], _Meta]] = None
         self._strict_deserialization = strict_deserialization
+
+    def get_admission_stats(self) -> dict[str, Optional[Union[int, float]]]:  # noqa: UP007 - typing.get_type_hints on Python 3.9
+        """受付待ちと受付済みの件数、累計の受付・期限切れ・キャンセル件数を返します。
+
+        Return a payload-free snapshot. waiting counts callers awaiting admission,
+        active includes lock waits and workers. admitted, timed_out, cancelled_waiting
+        and cancelled_active are cumulative. atomic and stream contexts use one
+        slot until exit. Row decoding after a standalone read is outside the slot.
+        """
+        return self._admission.stats()
 
     @asynccontextmanager
     async def _write_context(self):
@@ -354,7 +382,8 @@ class NyanSQLiteAIO:
             yield
             return
 
-        async with self._write_lock:
+        # Acquire before the writer lock to avoid a lock/slot inversion with a reader.
+        async with self._admission.slot(), self._write_lock:
             self._lock_owner = current_task
             try:
                 yield
@@ -368,6 +397,12 @@ class NyanSQLiteAIO:
         model deserialization in a worker after releasing this lock.
         """
         current_task = asyncio.current_task()
+        if self._lock_owner == current_task:
+            return await self._serialized_call(fn, current_task)
+        async with self._admission.slot():
+            return await self._serialized_call(fn, current_task)
+
+    async def _serialized_call(self, fn: Any, current_task: Optional[asyncio.Task[Any]]) -> Any:
         while self._write_lock.locked() and self._lock_owner != current_task:
             async with self._write_lock:
                 pass
@@ -385,21 +420,8 @@ class NyanSQLiteAIO:
         try:
             context = contextvars.copy_context()
             worker = asyncio.get_running_loop().run_in_executor(None, context.run, fn)
-            try:
-                return await asyncio.shield(worker)
-            except asyncio.CancelledError:
-                # A running SQLite call cannot be stopped by cancelling the
-                # coroutine. Keep the connection locked until it completes.
-                while not worker.done():
-                    try:
-                        await asyncio.shield(worker)
-                    except asyncio.CancelledError:
-                        pass
-                    except Exception:
-                        break
-                if worker.done() and not worker.cancelled():
-                    worker.exception()  # consume a possible worker error
-                raise
+            # A cancelled coroutine must not free the lock or its slot before the worker stops.
+            return await drain(worker)
         finally:
             self._conn_lock.release()
 
@@ -470,6 +492,15 @@ class NyanSQLiteAIO:
                 # cancellation. A surrounding atomic() owns its own registry.
                 if committed:
                     registry[model] = metadata
+
+    async def get_storage_stats(self) -> StorageStats:
+        """Inspect main database pages and file sizes without a checkpoint.
+
+        main の利用ページ・再利用可能なページとファイル長を確認します。
+        Memory databases have no file metrics. File sizes and free bytes are
+        observations only. Use plan_migration() to check for rebuilds.
+        """
+        return await self._run_db_call(lambda: storage_stats(self._conn))
 
     async def plan_migration(
         self, model: type[BaseModel], *, fill: Optional[Mapping[str, Any]] = None
@@ -742,7 +773,43 @@ class NyanSQLiteAIO:
                 lambda cols, rows: self._from_rows(model, meta, cols, rows),
                 desc=desc, limit=limit,
             )
-            async with stream_rows_aio(read, self._run_db_call) as rows:
+            async with stream_rows_aio(lambda: self._run_db_call(read)) as rows:
+                yield rows
+
+    @asynccontextmanager
+    async def stream_many(
+        self,
+        model: type[M],
+        keys: Iterable[Any],
+        *,
+        page_size: int = 256,
+        chunk_size: int = 900,
+        require_all: bool = False,
+    ) -> AsyncGenerator[AsyncIterator[Optional[M]], None]:
+        """主キーを入力順に1つのスナップショットから読み取ります。
+
+        同期イテラブルを開いたタスクで page_size 件ずつ消費します（1〜1024）。
+        欠損は None。同一ページの重複は同じモデルを返します。require_all=True なら
+        欠損ページの先頭を返す前に KeyError になります。先に渡した行は取り消せません。
+
+        Stream a synchronous iterable of primary keys in input order on one snapshot.
+        Use async with and consume in the opening task. Keep the input nonblocking.
+        Each page uses get_many with chunk_size as the SQL key limit. Duplicates
+        share a model within a page. Missing keys yield None or raise KeyError
+        before that page is emitted if require_all is true. Earlier pages remain delivered.
+        """
+        async with self.atomic():
+            take = _reads.key_pages(self._meta(model), keys, page_size, chunk_size, require_all)
+
+            async def read() -> list[Optional[M]]:
+                batch = take()
+                if not batch:
+                    return []
+                page = await self.get_many(model, batch, chunk_size=chunk_size, require_all=require_all)
+                page.reverse()  # stream_rows pops from the end to release consumed models.
+                return page
+
+            async with stream_rows_aio(read) as rows:
                 yield rows
 
     @asynccontextmanager
@@ -770,7 +837,7 @@ class NyanSQLiteAIO:
                 self._conn, meta, model.__name__, fields, _build_where(*stream_filters(filters, kwargs), model_meta=meta),
                 page_size=page_size, desc=desc, limit=limit,
             )
-            async with stream_rows_aio(read, self._run_db_call) as rows:
+            async with stream_rows_aio(lambda: self._run_db_call(read)) as rows:
                 yield rows
 
     async def query(
@@ -1193,10 +1260,25 @@ class NyanSQLiteAIO:
 
     async def close(self) -> None:
         """データベース接続を閉じます。
-        Close the underlying database connection.
+        Stop admission and close after existing operations, without an admission deadline.
+        Cancellation of this wait does not cancel shutdown. Await close again to join it.
         """
-        async with self._write_context():
-            await self._run_db_call(lambda: self._conn.close())
+        if self._lock_owner is asyncio.current_task():
+            raise RuntimeError("Exit the current transaction or stream before closing the database")
+        if self._close_task is None:
+            idle = self._admission.stop()
+            self._close_task = asyncio.create_task(self._close_when_idle(idle))
+        # A caller may be waiting on behalf of the current transaction owner.
+        # Do not delay its cancellation until the owner leaves the transaction.
+        await asyncio.shield(self._close_task)
+
+    async def _close_when_idle(self, idle: asyncio.Event) -> None:
+        try:
+            await idle.wait()
+            await self._serialized_call(self._conn.close, asyncio.current_task())
+        except BaseException:
+            self._close_task = None  # Allow retry after a failed close.
+            raise
 
     @property
     def backend(self) -> str:

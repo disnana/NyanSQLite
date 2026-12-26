@@ -1,4 +1,4 @@
-"""Shared, bounded keyset reads for model and projection streams."""
+"""Shared, bounded iteration for model, projection and requested-key streams."""
 
 from __future__ import annotations
 
@@ -74,6 +74,12 @@ def _freeze_binding(value: Any) -> Any:
         return value
 
 
+def checked_page_size(page_size: int) -> int:
+    if isinstance(page_size, bool) or not isinstance(page_size, Integral) or not 1 <= int(page_size) <= 1024:
+        raise QueryValidationError("page_size must be an integer in 1..1024")
+    return int(page_size)
+
+
 def page_reader(
     connection: NyanConnection,
     meta: _StreamMeta,
@@ -86,9 +92,7 @@ def page_reader(
     projection: str | None = None,
 ) -> Callable[[], list[M]]:
     """Prepare once. Each call returns a stack of decoded rows for immediate consumption."""
-    if isinstance(page_size, bool) or not isinstance(page_size, Integral) or not 1 <= int(page_size) <= 1024:
-        raise QueryValidationError("page_size must be an integer in 1..1024")
-    size = int(page_size)
+    size = checked_page_size(page_size)
     if not isinstance(desc, bool):
         raise QueryValidationError("desc must be a bool")
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, Integral) or int(limit) < 0):
@@ -203,10 +207,9 @@ def stream_rows(read: Callable[[], list[M]]) -> Generator[Iterator[M], None, Non
 
 @asynccontextmanager
 async def stream_rows_aio(
-    read: Callable[[], list[M]],
-    run_db_call: Callable[[Callable[[], list[M]]], Awaitable[list[M]]],
+    read: Callable[[], Awaitable[list[M]]],
 ) -> AsyncGenerator[AsyncIterator[M], None]:
-    """Keep all page reads inside the transaction owner's cancellation-safe worker."""
+    """Request a page from the owning task only, releasing it one item at a time."""
     owner = asyncio.current_task()
 
     async def iterate() -> AsyncGenerator[M, None]:
@@ -215,7 +218,7 @@ async def stream_rows_aio(
             if asyncio.current_task() is not owner:
                 raise RuntimeError("Consume the stream in the task that opened it")
             if not page:
-                page = await run_db_call(read)
+                page = await read()
                 if not page:
                     return
             yield page.pop()

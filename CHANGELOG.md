@@ -1,8 +1,23 @@
 # CHANGELOG
 
+## [1.3.0] - 2026-12-26
+
+**Release.** Install [NyanSQLite 1.3.0 from PyPI](https://pypi.org/project/nyansqlite/1.3.0/) with `python -m pip install "nyansqlite==1.3.0"`. The [examples and selection guide](docs/en/guide/scale_options.md) cover the additions since `1.3.0rc2`. Existing calls keep their default settings.
+
+- Both clients support `stream_many()` over a synchronous iterable. Set `page_size=256` and `chunk_size=900` independently. Results share a snapshot and preserve key order, duplicates and missing values. With `require_all=True`, a missing key raises `KeyError` before that page is delivered. Earlier output remains.
+- Both clients apply `busy_timeout_ms` before setting the journal mode. `None` keeps the driver default, `0` disables SQLite lock waiting and the maximum is `2**31 - 1`. Async client construction is synchronous.
+- `NyanSQLiteAIO` accepts a slot limit (`max_pending_operations`) and a wait in seconds (`admission_timeout`). Admission is unlimited by default. With a limit, `0` seconds rejects immediately when full. Handle `AdmissionTimeoutError` before SQLite execution and inspect `get_admission_stats()` without `await`. Cancellation keeps a slot until in-flight SQLite work ends.
+- Inspect the main database with `get_storage_stats()` and check `MigrationPlan.requires_rebuild` for table or FTS rebuilds. File sizes and free space are estimates. Review blocked and destructive changes separately.
+- Documented [writer contention and retry boundaries](docs/en/guide/transactions.md), [async admission limits](docs/en/guide/async.md) and [index selection for per-tenant exports](docs/en/guide/streaming.md).
+- Improved dark-mode contrast for documentation links, inline code, and navigation.
+
+**Upgrading from RC2.** Call `await db.close()` after leaving `atomic()` and streaming blocks. Calling it inside a block owned by the same task raises `RuntimeError`. Shutdown stops new admissions and waits for existing database operations, including queued calls with their original deadlines.
+
+---
+
 ## [1.3.0rc2] - 2026-12-13
 
-**Release candidate.** Use a separate virtual environment. Run `python -m pip install .` from the RC2 source directory or, once published, `python -m pip install "nyansqlite==1.3.0rc2"`. A fresh `python -m pip install nyansqlite` selects the stable version, currently 1.2.1.
+**Release candidate.** Install [RC2 from PyPI](https://pypi.org/project/nyansqlite/1.3.0rc2/) in a separate virtual environment with `python -m pip install "nyansqlite==1.3.0rc2"`. At the time, a fresh `python -m pip install nyansqlite` selected stable version 1.2.1.
 
 ### New APIs in both clients
 
@@ -228,9 +243,24 @@ Removed the unused direct dependency on `orjson` from `[speed]`, `[dev]` and `[a
 
 # 更新履歴
 
+## [1.3.0] - 2026-12-26
+
+**リリース**。[PyPI の NyanSQLite 1.3.0](https://pypi.org/project/nyansqlite/1.3.0/) を `python -m pip install "nyansqlite==1.3.0"` でインストールします。`1.3.0rc2` からの追加機能は[実行例と使い分け](docs/ja/guide/scale_options.md)で確認できます。既存の呼び出しの既定値は変わりません。
+
+- 同期・非同期の `stream_many()` で同期イテラブルを受け取り、`page_size=256` と `chunk_size=900` を個別に調整できます。同じスナップショットから入力順・重複・欠損を保って読みます。`require_all=True` は欠損ページの先頭を返す前に `KeyError` になります。前のページの出力は残ります。
+- 両クライアントでジャーナル方式の設定前に `busy_timeout_ms` を適用します。`None` はドライバー既定、`0` はロック待ちなし、最大 `2**31 - 1` です。非同期版も接続の初期化は同期処理です。
+- `NyanSQLiteAIO` に `max_pending_operations` と `admission_timeout`（秒）を追加しました。受付数は既定で無制限です。上限設定時に `0` 秒を指定すると満杯時に即時拒否します。SQLite 実行前の `AdmissionTimeoutError` を処理し、`get_admission_stats()` を `await` なしで参照できます。キャンセル時も実行中の SQLite 処理が終わるまで枠を保持します。
+- `get_storage_stats()` で主データベースの容量を概算し、`MigrationPlan.requires_rebuild` でテーブル・全文検索索引の再構築の有無を確認できます。停止理由と破壊的変更の有無も別に確認します。
+- [複数プロセスの書き込み](docs/ja/guide/transactions.md)で待機時間と再試行条件を説明し、[非同期の受付制限](docs/ja/guide/async.md)と[店舗別の索引選択](docs/ja/guide/streaming.md)に実装例を追加しました。
+- ダークモードでドキュメントのリンク、インラインコード、ナビゲーションを読みやすくしました。
+
+**RC2 からの更新**　非同期版の `await db.close()` は `atomic()` やストリームのブロックを抜けてから呼びます。ブロックを開いたタスクが中で呼ぶと `RuntimeError` になります。終了処理は新規受付を止め、実行中の処理と既に受付待ちの処理が終わるまで待ちます。待機中の処理には元の受付期限が適用されます。
+
+---
+
 ## [1.3.0rc2] - 2026-12-13
 
-**リリース候補**。別の仮想環境で、公開前は RC2 のソース直下から `python -m pip install .`、PyPI 公開後は `python -m pip install "nyansqlite==1.3.0rc2"` を実行します。新しい環境での `python -m pip install nyansqlite` は安定版（現在 1.2.1）を選びます。
+**リリース候補**。別の仮想環境で `python -m pip install "nyansqlite==1.3.0rc2"` を実行し、[PyPI の RC2](https://pypi.org/project/nyansqlite/1.3.0rc2/) をインストールします。当時、新しい環境での `python -m pip install nyansqlite` は安定版 1.2.1 を選びました。
 
 ### 同期版・非同期版の新機能
 

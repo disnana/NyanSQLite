@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from functools import lru_cache
+from itertools import islice
 from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel, TypeAdapter
@@ -12,7 +13,7 @@ from ._connection import NyanConnection
 from ._model_sql import _RowidSQL, check_rowid_fields, rowid_fields
 from ._projection import decode_projection, projection_sql
 from ._schema import quote_identifier
-from ._stream import _freeze_binding
+from ._stream import _freeze_binding, checked_page_size
 from ._types import python_type_to_sqlite, resolve_type
 from .exceptions import FieldNotFoundError, QueryValidationError, SchemaMismatchError
 
@@ -200,6 +201,35 @@ def _check_schema(connection: NyanConnection, meta: _Meta, table: str, pk: str, 
             raise SchemaMismatchError(f"Expected a non-null column {table}.{name}")
 
 
+def _many_options(meta: _Meta, require_all: bool, chunk_size: int) -> tuple[str, type]:
+    pk = meta.pk
+    if not pk or pk not in meta.hints:
+        raise QueryValidationError("A primary key is required for key lookups")
+    base, _ = resolve_type(meta.hints[pk])
+    if base not in (int, str, bytes):
+        raise QueryValidationError("Expected an int, str or bytes primary key")
+    if not isinstance(require_all, bool):
+        raise QueryValidationError("require_all must be a boolean")
+    if type(chunk_size) is not int or chunk_size < 1:
+        raise QueryValidationError("chunk_size must be a positive integer")
+    return pk, base
+
+
+def key_pages(
+    meta: _Meta, keys: Iterable[Any], page_size: int, chunk_size: int, require_all: bool,
+) -> Callable[[], tuple[Any, ...]]:
+    """Validate even an empty stream. Only the consuming thread/task advances the source."""
+    _many_options(meta, require_all, chunk_size)
+    size = checked_page_size(page_size)
+    if isinstance(keys, (str, bytes, bytearray, memoryview)):
+        raise QueryValidationError("Wrap an individual text or binary key in a list")
+    try:
+        source = iter(keys)
+    except TypeError as error:
+        raise QueryValidationError("keys must be a synchronous iterable") from error
+    return lambda: tuple(islice(source, size))
+
+
 def get_many(
     connection: NyanConnection,
     meta: _Meta,
@@ -208,16 +238,9 @@ def get_many(
     chunk_size: int,
     decode: Decoder[M],
 ) -> tuple[Fetch, Callable[[list[str], list[tuple]], list[M | None]]]:
-    pk = meta.pk
-    if not pk or pk not in meta.hints:
-        raise QueryValidationError("get_many requires a primary key")
-    base, _ = resolve_type(meta.hints[pk])
-    if base not in (int, str, bytes):
-        raise QueryValidationError("Expected an int, str or bytes primary key")
-    if not isinstance(keys, (list, tuple)) or not isinstance(require_all, bool):
-        raise QueryValidationError("Expected a list or tuple of keys and a boolean require_all")
-    if type(chunk_size) is not int or chunk_size < 1:
-        raise QueryValidationError("chunk_size must be a positive integer")
+    pk, base = _many_options(meta, require_all, chunk_size)
+    if not isinstance(keys, (list, tuple)):
+        raise QueryValidationError("Expected a list or tuple of keys")
     requested = tuple(keys)
     for key in requested:
         _check_key(key, base)

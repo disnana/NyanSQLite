@@ -13,7 +13,7 @@ hero:
       text: 今すぐ始める
       link: /guide
     - theme: alt
-      text: 1.3.0rc2 の変更点
+      text: 変更履歴
       link: /changelog
     - theme: alt
       text: GitHub
@@ -29,6 +29,9 @@ features:
   - title: "大量の行を読む"
     details: "整数主キーの順に、検証済みのモデルや指定列の辞書を 1 件ずつ読み取れます。"
     link: /streaming
+  - title: "主キー取得・受付制限・容量確認"
+    details: "大量の ID を入力順に処理し、受付待ちとロック待ちを調整して、移行前に空き容量を確認できます。"
+    link: /scale_options
   - title: "絞り込みと全文検索"
     details: "フィールドの条件や FTS5 を使って検索できます。必要な列だけを辞書で取得することもできます。"
     link: /tutorial

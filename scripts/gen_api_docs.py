@@ -12,10 +12,10 @@ METHOD_GROUPS = {
     "Core Methods": ["register", "close", "backend", "registered_models"],
     "CRUD Operations": ["insert", "insert_many", "update", "delete"],
     "Query & Search": [
-        "get", "get_many", "query", "stream_query", "stream_select", "select", "select_as",
+        "get", "get_many", "stream_many", "query", "stream_query", "stream_select", "select", "select_as",
         "page_after", "search", "aggregate", "count", "exists",
     ],
-    "Maintenance": ["plan_migration", "migrate", "rebuild_fts", "vacuum"],
+    "Maintenance": ["get_storage_stats", "plan_migration", "migrate", "rebuild_fts", "vacuum"],
     "Raw SQL": ["execute_raw"],
 }
 
@@ -306,16 +306,17 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
     aio_sig = inspect.signature(nyansqlite.NyanSQLiteAIO)
     md += f"```python\nclass NyanSQLiteAIO{clean_signature(str(aio_sig))}\n```\n\n"
     md += manual["NyanSQLiteAIO"] + "\n\n"
+    md += "### `get_admission_stats`\n\n" + manual["get_admission_stats"] + "\n\n---\n\n"
     if lang == "ja":
         md += (
             "以下の署名は同期版です。非同期版では通常の読み書きと `close()` に `await` を付けます。"
-            "`stream_query()`、`stream_select()`、`atomic()` は `async with` で開きます。"
+            "`stream_many()`、`stream_query()`、`stream_select()`、`atomic()` は `async with` で開きます。"
             "`registered_models()` と `db.backend` はそのまま参照できます。\n\n"
         )
     else:
         md += (
             "The signatures below show the synchronous client. With the async client, await reads, writes and `close()`. "
-            "Use `async with` for `stream_query()`, `stream_select()` and `atomic()`. "
+            "Use `async with` for `stream_many()`, `stream_query()`, `stream_select()` and `atomic()`. "
             "Access `registered_models()` and `db.backend` directly.\n\n"
         )
     md += manual["backend"] + "\n\n---\n\n"
@@ -362,7 +363,7 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
         md += f"## {group_title}\n\n"
 
         for name, method in methods_in_group:
-            if name in {"stream_query", "stream_select", "atomic", "select_as", "aggregate", "get_many", "page_after"}:
+            if name in {"stream_many", "stream_query", "stream_select", "atomic", "select_as", "aggregate", "get_many", "page_after"}:
                 # Use localized public call forms for generators and structured reads.
                 md += f"### `{name}`\n\n{manual[name]}\n\n---\n\n"
                 continue
@@ -379,7 +380,7 @@ def generate_class_md(cls_obj, title, description="", lang="ja"):
             if name in manual:
                 # Many sync docstrings only have a Japanese description.
                 overview = manual[name].rsplit("```", 1)[-1].strip()
-                if name in {"register", "plan_migration", "migrate", "update", "select"}:
+                if name in {"register", "close", "get_storage_stats", "plan_migration", "migrate", "update", "select"}:
                     doc = overview
                 elif not doc or doc.startswith(("####", ":::")):
                     doc = (overview + "\n\n" + doc).strip()

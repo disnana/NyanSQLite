@@ -13,7 +13,7 @@ hero:
       text: Get Started
       link: /en/guide
     - theme: alt
-      text: 1.3.0rc2 changes
+      text: Changelog
       link: /en/changelog
     - theme: alt
       text: GitHub
@@ -29,6 +29,9 @@ features:
   - title: "Streaming reads"
     details: "Iterate over validated models or selected fields in integer primary key order."
     link: /en/streaming
+  - title: "Ordered key reads, admission and storage"
+    details: "Read IDs in request order, tune admission and lock waits, and check free space before migration."
+    link: /en/scale_options
   - title: "Filters and full-text search"
     details: "Use field filters or FTS5 to find records. Select individual fields to retrieve dictionaries."
     link: /en/tutorial
